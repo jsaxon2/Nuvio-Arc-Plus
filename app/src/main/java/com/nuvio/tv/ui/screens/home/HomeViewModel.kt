@@ -14,8 +14,11 @@ import com.nuvio.tv.core.recommendations.TvRecommendationManager
 import com.nuvio.tv.core.tracking.RewatchRunPosition
 import com.nuvio.tv.core.tmdb.TmdbMetadataService
 import com.nuvio.tv.core.tmdb.TmdbService
+import com.nuvio.tv.core.tracking.TrackingRefreshIntent
 import com.nuvio.tv.data.local.AuthSessionNoticeDataStore
 import com.nuvio.tv.data.local.CollectionsDataStore
+import com.nuvio.tv.data.simkl.recentlyWatchedPreviews
+import kotlinx.coroutines.flow.onStart
 import com.nuvio.tv.data.local.LayoutPreferenceDataStore
 import com.nuvio.tv.data.local.PlayerSettingsDataStore
 import com.nuvio.tv.data.local.StartupAuthNotice
@@ -82,8 +85,9 @@ class HomeViewModel @Inject constructor(
     internal val episodeShuffle: com.nuvio.tv.domain.model.EpisodeShuffle,
     internal val collectionsDataStore: CollectionsDataStore,
     internal val layoutPreferenceDataStore: LayoutPreferenceDataStore,
-    internal val playerSettingsDataStore: PlayerSettingsDataStore,
-    internal val tmdbSettingsDataStore: TmdbSettingsDataStore,
+
+    internal val simklSyncRepository: com.nuvio.tv.data.simkl.SimklSyncRepository,
+    internal val playerSettingsDataStore: PlayerSettingsDataStore,internal val tmdbSettingsDataStore: TmdbSettingsDataStore,
     internal val mdbListSettingsDataStore: MDBListSettingsDataStore,
     internal val traktSettingsDataStore: TraktSettingsDataStore,
     internal val authSessionNoticeDataStore: AuthSessionNoticeDataStore,
@@ -644,6 +648,7 @@ class HomeViewModel @Inject constructor(
             observeTmdbSettings()
             observeMdbListSettings()
             observeBlurUnwatchedEpisodes()
+            observeRecentlyWatchedSimkl()
             observeProgressSourceChanges()
             observeCollections()
             observeInstalledAddons()
@@ -832,6 +837,31 @@ class HomeViewModel @Inject constructor(
                     previousRuns = runs
                     if (previous == null) return@collect
                     invalidateCwCachesForRewatchRuns(changedRewatchRunKeys(previous, runs))
+                }
+        }
+    }
+
+    private fun observeRecentlyWatchedSimkl() {
+        viewModelScope.launch {
+            kotlinx.coroutines.flow.combine(
+                layoutPreferenceDataStore.recentlyWatchedSimklEnabled,
+                layoutPreferenceDataStore.recentlyWatchedSimklWindowDays,
+                simklSyncRepository.state.onStart {
+                    simklSyncRepository.refresh(TrackingRefreshIntent.AUTOMATIC)
+                }
+            ) { enabled, windowDays, syncState ->
+                if (!enabled) {
+                    emptyList()
+                } else {
+                    syncState.snapshot.recentlyWatchedPreviews(
+                        windowDays = windowDays,
+                        nowEpochMs = System.currentTimeMillis()
+                    )
+                }
+            }
+                .distinctUntilChanged()
+                .collect { items ->
+                    _uiState.update { it.copy(recentlyWatchedSimklItems = items) }
                 }
         }
     }
