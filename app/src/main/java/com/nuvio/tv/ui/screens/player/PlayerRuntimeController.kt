@@ -690,6 +690,8 @@ class PlayerRuntimeController(
     internal var filmDecoderKeptNoted = false
     // Tunneled playback sets hasRenderedFirstFrame on READY before any frame is decoded.
     internal var tunneledFirstFrameAssumed = false
+    // Fork: keeps ScraperPlaybackThrottle in step with the sources panels while playing.
+    internal var scraperThrottleJob: kotlinx.coroutines.Job? = null
     // Prevent the previous stream's end from completing the new stream.
     internal var endDetectionArmed = false
     // Ignore EOF until MPV has reported a non-EOF state for this stream.
@@ -1272,6 +1274,8 @@ class PlayerRuntimeController(
     fun onCleared() {
         StartSteps.cancel(launchStartedAtElapsedMs)
         com.nuvio.tv.core.image.PictureMemoryRelease.cancelDuringFilm()
+        scraperThrottleJob?.cancel()
+        com.nuvio.tv.core.stream.ScraperPlaybackThrottle.setPlaybackActive(false)
         scrubGlideJob?.cancel()
         seekSettleJob?.cancel()
         ScrubGlide.stop()
