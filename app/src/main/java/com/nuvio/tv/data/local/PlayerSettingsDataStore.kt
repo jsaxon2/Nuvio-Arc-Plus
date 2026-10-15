@@ -367,6 +367,8 @@ data class PlayerSettings(
     val osdClockEnabled: Boolean = true,
     val controlsHideSeconds: Int = PlayerControlsHide.DEFAULT_SECONDS,
     val skipBarEnabled: Boolean = true,
+    /** Fork: resolution / HDR / audio line top-left in the player OSD. */
+    val osdMediaInfoEnabled: Boolean = true,
     val skipIntroEnabled: Boolean = true,
     val chaptersEnabled: Boolean = true,
     val seekingMode: SeekingMode = SeekingMode.BALANCED,
@@ -903,6 +905,7 @@ class PlayerSettingsDataStore @Inject constructor(
     private val osdClockEnabledKey = booleanPreferencesKey("osd_clock_enabled")
     private val controlsHideSecondsKey = intPreferencesKey("player_controls_hide_seconds")
     private val skipBarEnabledKey = booleanPreferencesKey("player_skip_bar_enabled")
+    private val osdMediaInfoEnabledKey = booleanPreferencesKey("osd_media_info_enabled")
     private val skipIntroEnabledKey = booleanPreferencesKey("skip_intro_enabled")
     private val chaptersEnabledKey = booleanPreferencesKey("player_chapters_enabled")
     private val seekingModeKey = stringPreferencesKey("player_seeking_mode")
@@ -1431,6 +1434,7 @@ class PlayerSettingsDataStore @Inject constructor(
                 osdClockEnabled = prefs.typed(osdClockEnabledKey) ?: true,
                 controlsHideSeconds = PlayerControlsHide.sanitize(prefs.typed(controlsHideSecondsKey)),
                 skipBarEnabled = prefs.typed(skipBarEnabledKey) ?: true,
+                osdMediaInfoEnabled = prefs.typed(osdMediaInfoEnabledKey) ?: true,
                 skipIntroEnabled = prefs.typed(skipIntroEnabledKey) ?: true,
                 chaptersEnabled = prefs.typed(chaptersEnabledKey) ?: true,
                 seekingMode = prefs.typed(seekingModeKey)?.let { v -> SeekingMode.entries.firstOrNull { it.name == v } }
@@ -2021,6 +2025,12 @@ class PlayerSettingsDataStore @Inject constructor(
     suspend fun setSkipBarEnabled(enabled: Boolean) {
         store().edit { prefs ->
             prefs[skipBarEnabledKey] = enabled
+        }
+    }
+
+    suspend fun setOsdMediaInfoEnabled(enabled: Boolean) {
+        store().edit { prefs ->
+            prefs[osdMediaInfoEnabledKey] = enabled
         }
     }
 
