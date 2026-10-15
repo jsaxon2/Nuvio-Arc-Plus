@@ -455,6 +455,7 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
                     controlsHideMs = PlayerControlsHide.delayMs(settings.controlsHideSeconds),
                     skipBarEnabled = settings.skipBarEnabled,
                     nightModeLastOn = settings.nightModeLastOn,
+                    osdMediaInfoEnabled = settings.osdMediaInfoEnabled,
                     internalPlayerEngine = resolvedInternalPlayerEngine,
                     frameRateMatchingMode = settings.frameRateMatchingMode,
                     tunnelingEnabled = settings.effectiveTunnelingEnabled &&

@@ -109,6 +109,7 @@ data class PlayerUiState(
     val osdClockEnabled: Boolean = true,
     val controlsHideMs: Long = PlayerControlsHide.delayMs(PlayerControlsHide.DEFAULT_SECONDS),
     val skipBarEnabled: Boolean = true,
+    val osdMediaInfoEnabled: Boolean = true,
     val transparentLetterbox: Boolean = false,
     val playerStatsHudEnabled: Boolean = false,
     val playerStatsHudButtonAvailable: Boolean = false,
