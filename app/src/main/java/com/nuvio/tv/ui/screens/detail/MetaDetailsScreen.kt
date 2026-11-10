@@ -1172,6 +1172,9 @@ fun MetaDetailsScreen(
                     onUnmarkEpisodeRewatched = { video ->
                         viewModel.onEvent(MetaDetailsEvent.OnUnmarkEpisodeRewatched(video))
                     },
+                    onResetProgress = { season, episode ->
+                        viewModel.onEvent(MetaDetailsEvent.OnResetProgress(season, episode))
+                    },
                     onMarkSeasonWatched = { season ->
                         viewModel.onEvent(MetaDetailsEvent.OnMarkSeasonWatched(season))
                     },
@@ -1489,6 +1492,7 @@ private fun MetaDetailsContent(
     onToggleEpisodeWatched: (Video) -> Unit,
     onMarkEpisodeRewatched: (Video) -> Unit = {},
     onUnmarkEpisodeRewatched: (Video) -> Unit = {},
+    onResetProgress: (season: Int?, episode: Int?) -> Unit = { _, _ -> },
     onMarkSeasonWatched: (Int) -> Unit,
     onMarkSeasonUnwatched: (Int) -> Unit,
     onMarkPreviousEpisodesWatched: (Video) -> Unit,
@@ -2969,6 +2973,7 @@ private fun MetaDetailsContent(
                                 onToggleEpisodeWatched = onToggleEpisodeWatched,
                                 onMarkEpisodeRewatched = onMarkEpisodeRewatched,
                                 onUnmarkEpisodeRewatched = onUnmarkEpisodeRewatched,
+                                onResetEpisodeProgress = { video -> onResetProgress(video.season, video.episode) },
                                 onMarkSeasonWatched = onMarkSeasonWatched,
                                 onMarkSeasonUnwatched = onMarkSeasonUnwatched,
                                 isSeasonFullyWatched = isSeasonFullyWatched(selectedSeason),
@@ -3485,6 +3490,11 @@ private fun MetaDetailsContent(
                 onStartFromBeginning = {
                     showHeroPlayOptionsDialog = false
                     heroPlayStartFromBeginningClick()
+                },
+                showResetProgress = nextToWatch?.isResume == true,
+                onResetProgress = {
+                    showHeroPlayOptionsDialog = false
+                    onResetProgress(nextToWatch?.nextSeason, nextToWatch?.nextEpisode)
                 }
             )
         }
@@ -3717,7 +3727,9 @@ private fun PlayManualOverrideDialog(
     showPlayManually: Boolean = true,
     onPlayManually: () -> Unit,
     showStartFromBeginning: Boolean = false,
-    onStartFromBeginning: () -> Unit = {}
+    onStartFromBeginning: () -> Unit = {},
+    showResetProgress: Boolean = false,
+    onResetProgress: () -> Unit = {}
 ) {
     val primaryFocusRequester = remember { FocusRequester() }
 
@@ -3743,6 +3755,14 @@ private fun PlayManualOverrideDialog(
                 label = stringResource(R.string.cw_action_start_from_beginning),
                 onClick = onStartFromBeginning,
                 focusRequester = if (!showPlayManually) primaryFocusRequester else null
+            )
+        }
+
+        if (showResetProgress) {
+            PanelActionRow(
+                label = stringResource(R.string.detail_reset_progress),
+                onClick = onResetProgress,
+                focusRequester = if (!showPlayManually && !showStartFromBeginning) primaryFocusRequester else null
             )
         }
     }

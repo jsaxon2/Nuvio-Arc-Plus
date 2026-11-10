@@ -775,6 +775,7 @@ class MetaDetailsViewModel @Inject constructor(
             is MetaDetailsEvent.OnToggleEpisodeWatched -> toggleEpisodeWatched(event.video)
             is MetaDetailsEvent.OnMarkEpisodeRewatched -> markEpisodeRewatched(event.video)
             is MetaDetailsEvent.OnUnmarkEpisodeRewatched -> unmarkEpisodeRewatched(event.video)
+            is MetaDetailsEvent.OnResetProgress -> resetProgress(event.season, event.episode)
             is MetaDetailsEvent.OnMarkSeasonWatched -> markSeasonWatched(event.season)
             is MetaDetailsEvent.OnMarkSeasonUnwatched -> markSeasonUnwatched(event.season)
             is MetaDetailsEvent.OnMarkPreviousEpisodesWatched -> markPreviousEpisodesWatched(event.video)
@@ -3335,6 +3336,14 @@ class MetaDetailsViewModel @Inject constructor(
             }
             _uiState.update { it.copy(isMovieWatchedPending = false) }
             reevaluateSeriesWatchedBadge()
+        }
+    }
+
+    /** Fork: forgets how far an episode or the movie was watched, without marking it watched or unwatched. */
+    private fun resetProgress(season: Int?, episode: Int?) {
+        viewModelScope.launch {
+            runCatching { watchProgressRepository.removeProgress(_effectiveContentId.value, season, episode) }
+                .onSuccess { showMessage(localizedContext.getString(R.string.detail_progress_reset)) }
         }
     }
 
