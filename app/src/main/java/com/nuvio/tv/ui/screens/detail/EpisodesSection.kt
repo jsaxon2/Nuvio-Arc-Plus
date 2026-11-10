@@ -565,6 +565,7 @@ fun EpisodesRow(
     onToggleEpisodeWatched: (Video) -> Unit,
     onMarkEpisodeRewatched: (Video) -> Unit = {},
     onUnmarkEpisodeRewatched: (Video) -> Unit = {},
+    onResetEpisodeProgress: ((Video) -> Unit)? = null,
     showManualPlayOption: Boolean = false,
     onMarkSeasonWatched: (Int) -> Unit = {},
     onMarkSeasonUnwatched: (Int) -> Unit = {},
@@ -817,6 +818,12 @@ fun EpisodesRow(
             onStartFromBeginning = {
                 onEpisodeStartFromBeginningClick(selectedEpisode)
                 optionsEpisode = null
+            },
+            onResetProgress = onResetEpisodeProgress?.let { reset ->
+                {
+                    reset(selectedEpisode)
+                    optionsEpisode = null
+                }
             },
             onOpenEpisodeComments = {
                 onOpenEpisodeComments(selectedEpisode)
