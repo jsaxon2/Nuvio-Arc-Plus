@@ -204,7 +204,8 @@ android {
         buildConfigField("String", "GITHUB_OWNER", "\"ysosrs123\"")
         buildConfigField("String", "GITHUB_REPO", "\"NuvioTV-Fork\"")
         buildConfigField("String", "GITHUB_REPO_NEW_NAME", "\"Nuvio-Arc\"")
-        buildConfigField("boolean", "UPDATE_CHECK_ENABLED", "true")
+        // Fork: Arc+ has no release feed of its own, so it never checks ysosrs123's releases.
+        buildConfigField("boolean", "UPDATE_CHECK_ENABLED", "false")
     }
 
     flavorDimensions += "distribution"
