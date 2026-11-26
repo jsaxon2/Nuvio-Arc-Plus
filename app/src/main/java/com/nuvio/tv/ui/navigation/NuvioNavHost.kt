@@ -273,6 +273,7 @@ private fun PlaybackNavHost(
 
             HomeScreen(
                 onNavigateToAddons = { navController.navigate(Screen.AddonManager.route) },
+                onNavigateToTrackers = { navController.navigate(Screen.Tracking.route) },
                 onNavigateToDetail = { itemId, itemType, addonBaseUrl ->
                     com.nuvio.tv.core.performance.DetailEntryTrace.begin()
                     val heroArtwork = HeroBackdropState.consumeArtworkForTitle(itemId, itemType)
