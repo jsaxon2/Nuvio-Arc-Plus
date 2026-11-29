@@ -93,9 +93,8 @@ class HomeViewModel @Inject constructor(
     internal val episodeShuffle: com.nuvio.tv.domain.model.EpisodeShuffle,
     internal val collectionsDataStore: CollectionsDataStore,
     internal val layoutPreferenceDataStore: LayoutPreferenceDataStore,
-
-    internal val simklSyncRepository: com.nuvio.tv.data.simkl.SimklSyncRepository,
-    internal val playerSettingsDataStore: PlayerSettingsDataStore,internal val tmdbSettingsDataStore: TmdbSettingsDataStore,
+    internal val playerSettingsDataStore: PlayerSettingsDataStore,
+    internal val tmdbSettingsDataStore: TmdbSettingsDataStore,
     internal val mdbListSettingsDataStore: MDBListSettingsDataStore,
     internal val traktSettingsDataStore: TraktSettingsDataStore,
     internal val authSessionNoticeDataStore: AuthSessionNoticeDataStore,

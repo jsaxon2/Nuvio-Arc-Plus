@@ -269,10 +269,7 @@ class HomeEnrichmentRepositoryBoundaryTest {
             prefetchSelectionSupplier = mockk(relaxed = true),
             streamRepository = mockk(relaxed = true),
             trailerSettingsDataStore = mockk(relaxed = true),
-            serverCatalog = mockk(relaxed = true),
-            simklSyncRepository = mockk<SimklSyncRepository>(relaxed = true) {
-                every { state } returns MutableStateFlow(SimklSyncState())
-            }
+            serverCatalog = mockk(relaxed = true)
         )
         viewModel.startupGracePeriodActive = false
         viewModel.externalMetaPrefetchEnabled = true
