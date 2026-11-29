@@ -146,11 +146,6 @@ internal class DecodeOrderPtsVideoRenderer(
         }
     }
 
-    override fun onDisabled() {
-        VideoDynamicHdr.hdr10PlusSeen = false
-        super.onDisabled()
-    }
-
     override fun onQueueInputBuffer(buffer: DecoderInputBuffer) {
         super.onQueueInputBuffer(buffer)
         timestamps?.onInputQueued(buffer.timeUs)
@@ -204,6 +199,8 @@ internal class DecodeOrderPtsVideoRenderer(
 
     // Leaving the screen: the codec is released at once instead of being flushed first and released after.
     override fun onDisabled() {
+        // Fork: the next video starts without HDR10+ until its decoder reports it.
+        VideoDynamicHdr.hdr10PlusSeen = false
         if (close?.leaving == true) {
             // Media3 never moves these devices' decoders to another surface, so neither does the release.
             val name = codecInfo?.name
