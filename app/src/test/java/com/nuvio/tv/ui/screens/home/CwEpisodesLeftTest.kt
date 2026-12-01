@@ -60,6 +60,9 @@ class CwEpisodesLeftTest {
         // Midnight Eastern on the air date: a date, not an air time.
         assertFalse(countsAsAiredForEpisodesLeft("2026-11-16T05:00:00.000Z", now)!!)
         assertTrue(countsAsAiredForEpisodesLeft("2026-11-15T05:00:00.000Z", now)!!)
+        // Noon UTC, how Xperience sends every date: also a date, not 7 AM Eastern.
+        assertFalse(countsAsAiredForEpisodesLeft("2026-11-16T12:00:00.000Z", now)!!)
+        assertTrue(countsAsAiredForEpisodesLeft("2026-11-15T12:00:00.000Z", now)!!)
         assertNull(countsAsAiredForEpisodesLeft(null, now))
     }
 

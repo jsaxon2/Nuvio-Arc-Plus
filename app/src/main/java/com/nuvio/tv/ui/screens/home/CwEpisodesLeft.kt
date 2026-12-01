@@ -22,15 +22,16 @@ internal fun Collection<Pair<Int, Int>>.episodesLeftFrom(season: Int, episode: I
 
 /**
  * Fork: whether an episode counts toward "episodes left". A release with a real time counts from that moment. A
- * date with no time counts from the day after: a plain date, or a stamp at midnight UTC or at midnight where the
- * viewer is, as add-ons send a date they have no air time for. Read as a time, it would count hours before the
- * episode airs (from the evening before in the Americas, or all day for a midnight-local stamp).
+ * date with no time counts from the day after: a plain date, or a stamp at midnight or noon UTC (Xperience puts
+ * every episode at noon) or at midnight where the viewer is, as add-ons send a date they have no air time for.
+ * Read as a time, it would count hours before the episode airs (from the evening before in the Americas, all day
+ * for a midnight-local stamp, or from 7 AM Eastern for a noon one).
  */
 internal fun countsAsAiredForEpisodesLeft(raw: String?, clock: Clock = Clock.systemDefaultZone()): Boolean? {
     val value = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
     val instant = parseEpisodeReleaseInstant(value, clock.zone) ?: return null
     val utc = instant.atOffset(ZoneOffset.UTC)
-    if (value.length == 10 || utc.toLocalTime() == LocalTime.MIDNIGHT) {
+    if (value.length == 10 || utc.toLocalTime() == LocalTime.MIDNIGHT || utc.toLocalTime() == LocalTime.NOON) {
         return utc.toLocalDate().isBefore(LocalDate.now(clock))
     }
     val local = instant.atZone(clock.zone)
