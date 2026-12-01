@@ -25,8 +25,13 @@ tube. Unit tests are included where the logic is testable; the commit messages e
   Cards get poster, backdrop and logo (so the hero shows), saved between launches.
 - **Upcoming row opens the details page** instead of starting playback.
 - **Episodes left counts an episode from the day after it airs** when the add-on gives only a date (a plain
-  date, or a stamp at midnight UTC or local midnight). Read as a time, it counted tonight's episode from the
-  evening before. A real air time still counts from that moment.
+  date, or a stamp at midnight UTC, noon UTC as Xperience sends, or local midnight). Read as a time, it counted
+  tonight's episode from the evening before or from that morning. A real air time still counts from that moment.
+- **Pill style for Continue Watching** (Layout > Continue watching style): a round picture with the watched part
+  as a ring around it, the title, a line with the episode and time left, and the episodes left in the top right.
+  Each pill is as wide as its text between a minimum and a maximum; longer text scrolls on focus. Glass in the V2
+  look (the ring area keeps its colour when the pill lights up), the card colour otherwise. Modern, Classic and
+  Grid layouts.
 - **Drop show** in the Continue Watching long-press menu (shows only): marks the show Dropped on every
   connected tracker — Simkl (moves to Dropped), WeTrakr (Dropped list), Trakt (`POST users/hidden/dropped`)
   and MDBList (`POST /sync/dropped`) — then clears the card as Remove does. History, ratings and the Nuvio
@@ -64,6 +69,7 @@ tube. Unit tests are included where the logic is testable; the commit messages e
   video), then plays the next one; **Play now** plays it straight away, **Cancel** lets the episode finish.
   Thumbnail, episode, title and countdown over the two buttons; a glass panel with V2 buttons in the V2 look.
   Left/right move between the buttons while it is up.
+- **Are you still watching? in the V2 look**: the up-next card's glass panel with V2 Continue and Exit buttons.
 - **Next-episode time before the end in 5 second steps** (0 to 3.5 min) instead of half minutes.
 
 ## Settings
