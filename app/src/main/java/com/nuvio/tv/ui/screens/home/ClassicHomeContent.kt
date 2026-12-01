@@ -140,6 +140,7 @@ fun ClassicHomeContent(
             ContinueWatchingCardStyle.POSTER -> if (globalLandscape) classicLandscapeCatalogWidth else classicCatalogPosterCardStyle.width
             ContinueWatchingCardStyle.WIDE -> if (globalLandscape) classicLandscapeCatalogWidth else classicSecondaryPosterCardStyle.width * 2.5f
             ContinueWatchingCardStyle.CARD -> if (globalLandscape) classicLandscapeCatalogWidth else classicSecondaryPosterCardStyle.width * (16f / 9f)
+            ContinueWatchingCardStyle.PILL -> classicSecondaryPosterCardStyle.width * 2.5f
         }
     }
     val classicContinueWatchingImageHeight = remember(classicCatalogPosterCardStyle, classicSecondaryPosterCardStyle, uiState.continueWatchingCardStyle, globalLandscape) {
@@ -147,6 +148,7 @@ fun ClassicHomeContent(
             ContinueWatchingCardStyle.POSTER -> if (globalLandscape) classicLandscapeCatalogHeight else classicCatalogPosterCardStyle.height
             ContinueWatchingCardStyle.WIDE -> if (globalLandscape) classicLandscapeCatalogHeight else classicSecondaryPosterCardStyle.width * 2.5f * 0.4f
             ContinueWatchingCardStyle.CARD -> if (globalLandscape) classicLandscapeCatalogHeight else classicSecondaryPosterCardStyle.width
+            ContinueWatchingCardStyle.PILL -> classicSecondaryPosterCardStyle.width * 2.5f * 0.25f
         }
     }
     // Match catalog poster label style so CW poster titles look the same as catalog ones.

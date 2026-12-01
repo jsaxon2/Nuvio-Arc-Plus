@@ -109,7 +109,8 @@ internal fun LayoutContinueWatchingSection(
             listOf(
                 ContinueWatchingCardStyle.CARD,
                 ContinueWatchingCardStyle.WIDE,
-                ContinueWatchingCardStyle.POSTER
+                ContinueWatchingCardStyle.POSTER,
+                ContinueWatchingCardStyle.PILL
             ).forEachIndexed { index, style ->
                 CwStyleCard(
                     style = style,
@@ -553,6 +554,7 @@ private fun CwStyleCard(
                     ContinueWatchingCardStyle.CARD -> CardCwStylePreview(modifier = Modifier.fillMaxSize())
                     ContinueWatchingCardStyle.WIDE -> WideCwStylePreview(modifier = Modifier.fillMaxSize())
                     ContinueWatchingCardStyle.POSTER -> PosterCwStylePreview(modifier = Modifier.fillMaxSize())
+                    ContinueWatchingCardStyle.PILL -> com.nuvio.tv.ui.components.PillCwStylePreview(modifier = Modifier.fillMaxSize())
                 }
             }
 
@@ -577,6 +579,7 @@ private fun CwStyleCard(
                         ContinueWatchingCardStyle.CARD -> stringResource(R.string.layout_cw_card_style_card)
                         ContinueWatchingCardStyle.WIDE -> stringResource(R.string.layout_cw_card_style_wide)
                         ContinueWatchingCardStyle.POSTER -> stringResource(R.string.layout_cw_card_style_poster)
+                        ContinueWatchingCardStyle.PILL -> stringResource(R.string.layout_cw_card_style_pill)
                     },
                     style = MaterialTheme.typography.labelLarge,
                     color = if (isSelected || isFocused) NuvioTheme.colors.TextPrimary else NuvioTheme.colors.TextSecondary

@@ -4,5 +4,5 @@ package com.nuvio.tv.domain.model
 enum class ContinueWatchingCardStyle {
     CARD,
     WIDE,
-    POSTER
+    POSTER, PILL
 }

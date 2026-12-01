@@ -778,11 +778,14 @@ fun ModernHomeContent(
         // Wide still scales with the poster width setting so it matches the rest of the row.
         ContinueWatchingCardStyle.WIDE -> portraitBaseWidth * 2.1f
         ContinueWatchingCardStyle.CARD -> portraitBaseWidth * 1.24f * continueWatchingScale
+        // Fork: a pill about four to a row.
+        ContinueWatchingCardStyle.PILL -> portraitBaseWidth * 2.2f
     }
     val continueWatchingCardHeight = when (continueWatchingStyle) {
         ContinueWatchingCardStyle.POSTER -> portraitCatalogCardHeight
         ContinueWatchingCardStyle.WIDE -> continueWatchingCardWidth * WIDE_CARD_HEIGHT_RATIO
         ContinueWatchingCardStyle.CARD -> continueWatchingCardWidth / 1.77f
+        ContinueWatchingCardStyle.PILL -> continueWatchingCardWidth * 0.25f
     }
 
     // Frame rule: derive the height budget from real window pixels through

@@ -1164,7 +1164,8 @@ internal fun ModernRowSection(
                             // (style-aware artwork source, artwork dimensions and the blur suffix)
                             // so this prefetch warms the entry the card will actually request.
                             val usesThumbs = continueWatchingUsesEpisodeThumbnails(continueWatchingCardStyle, useEpisodeThumbnails)
-                            val nonCardStyle = continueWatchingCardStyle != ContinueWatchingCardStyle.CARD
+                            val nonCardStyle = continueWatchingCardStyle != ContinueWatchingCardStyle.CARD &&
+                                continueWatchingCardStyle != ContinueWatchingCardStyle.PILL
                             model = continueWatchingImageModel(payload.item, usesThumbs, nonCardStyle) ?: return
                             blur = continueWatchingShouldBlur(payload.item, blurUnwatchedEpisodes, usesThumbs, nonCardStyle)
                             widthPx = cwWidthPx

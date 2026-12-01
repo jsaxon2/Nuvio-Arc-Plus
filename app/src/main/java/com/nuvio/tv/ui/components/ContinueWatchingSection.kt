@@ -135,7 +135,12 @@ internal fun continueWatchingArtworkWidth(
     cardStyle: ContinueWatchingCardStyle,
     cardWidth: Dp,
     cardHeight: Dp
-): Dp = if (cardStyle == ContinueWatchingCardStyle.WIDE) cardHeight * WIDE_POSTER_ASPECT else cardWidth
+): Dp = when (cardStyle) {
+    ContinueWatchingCardStyle.WIDE -> cardHeight * WIDE_POSTER_ASPECT
+    // Fork: the pill's round picture is as tall as the pill.
+    ContinueWatchingCardStyle.PILL -> cardHeight
+    else -> cardWidth
+}
 
 @OptIn(ExperimentalTvMaterial3Api::class, ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -469,6 +474,7 @@ fun ContinueWatchingCard(
     val isV2 = LocalV2Appearance.current != null
     val isPosterStyle = cardStyle == ContinueWatchingCardStyle.POSTER
     val isWideStyle = cardStyle == ContinueWatchingCardStyle.WIDE
+    val isPillStyle = cardStyle == ContinueWatchingCardStyle.PILL
     val effectiveEpisodeThumbnails =
         continueWatchingUsesEpisodeThumbnails(cardStyle, useEpisodeThumbnails)
     // The wide card shows its art in a poster shaped strip, so it resolves artwork the same way a poster card does.
@@ -477,7 +483,9 @@ fun ContinueWatchingCard(
     val textBelowArtwork = isPosterStyle
 
     // Follow the user's poster corner radius so these cards match the catalog rows.
-    val cwCardShape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
+    val cwCardShape = remember(cornerRadius, isPillStyle) {
+        if (isPillStyle) PillCardShape else RoundedCornerShape(cornerRadius)
+    }
     val cwClipShape = remember(cornerRadius, textBelowArtwork) {
         if (textBelowArtwork) {
             RoundedCornerShape(cornerRadius)
@@ -516,7 +524,7 @@ fun ContinueWatchingCard(
     val strHoursMinLeft = stringResource(R.string.cw_hours_min_left)
     val strMinLeft = stringResource(R.string.cw_min_left)
     // In wide and poster styles, use the short label to save space.
-    val useShortLabels = isPosterStyle || isWideStyle
+    val useShortLabels = isPosterStyle || isWideStyle || isPillStyle
     val effectiveNextUpLabel = if (useShortLabels) strNextUpShort else strNextUp
     val effectiveNewEpisodeLabel = if (useShortLabels) strNewEpisodeShort else strNewEpisode
     val epochDay = java.time.LocalDate.now().toEpochDay()
@@ -661,7 +669,7 @@ fun ContinueWatchingCard(
         light = isV2,
         modifier = modifier
             .then(if (isV2) Modifier.focusZIndex(isFocused, 0.5f) else Modifier)
-            .width(cardWidth)
+            .then(if (isPillStyle) Modifier else Modifier.width(cardWidth))
             // One description per card: the artwork, texts and badge inside are not read one by one.
             .semantics { contentDescription = cardDescription }
             .rowFocusRing(isFocused, cwCardShape)
@@ -703,6 +711,34 @@ fun ContinueWatchingCard(
         },
         ownFocusEdge = rowOwnFocusEdge(isFocused, cwCardShape)
     ) {
+        if (isPillStyle) {
+            PillCardContent(
+                imageRequest = imageRequest,
+                hasImage = effectiveImageModel != null,
+                backgroundPainter = backgroundPainter,
+                isV2 = isV2,
+                focused = isFocused,
+                title = titleText,
+                subtitle = remember(episodeStr, episodeTitle, badgeText) {
+                    listOfNotNull(episodeStr, episodeTitle, badgeText).filter { it.isNotBlank() }.joinToString(" · ")
+                },
+                titleStyle = titleStyle,
+                titleMarqueeActive = titleMarqueeActive,
+                progressFraction = progressFraction,
+                hasProgress = progress != null,
+                height = imageHeight,
+                episodesLeftText = episodesLeftPillText,
+                onImageError = {
+                    if (!usesFallbackImage && effectiveImageModel != null) {
+                        brokenImageUrls.add(effectiveImageModel)
+                        if (fallbackImageModel != null && fallbackImageModel != effectiveImageModel) {
+                            usesFallbackImage = true
+                        }
+                    }
+                }
+            )
+            return@NuvioCard
+        }
         if (isWideStyle) {
             WideCardContent(
                 imageRequest = imageRequest,
