@@ -125,6 +125,13 @@ fun PostPlayOverlay(
                 onPlayNow = onPlayNext,
                 onCancel = onCancelNext,
             )
+        } else if (shownMode is PostPlayMode.StillWatching && LocalV2Appearance.current != null) {
+            V2StillWatchingCard(
+                mode = shownMode,
+                blurUnwatchedEpisodes = blurUnwatchedEpisodes,
+                onContinue = onContinueStillWatching,
+                onDismiss = onDismissStillWatching,
+            )
         } else {
         val onCardClick: () -> Unit = when {
             isAutoPlay && isAutoPlayPlayable -> onPlayNext
@@ -541,6 +548,101 @@ private fun StillWatchingBody(
                     if (isRtl) left = Cancel else right = Cancel
                 },
             )
+        }
+    }
+}
+
+/**
+ * Fork: "Are you still watching?" in the V2 look: the glass panel and buttons of the up-next card.
+ * Continue is focused when it comes up.
+ */
+@Composable
+private fun V2StillWatchingCard(
+    mode: PostPlayMode.StillWatching,
+    blurUnwatchedEpisodes: Boolean,
+    onContinue: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val continueFocusRequester = remember { FocusRequester() }
+    val exitFocusRequester = remember { FocusRequester() }
+    var focusedOnce by remember { mutableStateOf(false) }
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val nextEpisode = mode.nextEpisode
+    val shape = RoundedCornerShape(20.dp)
+    Row(
+        modifier = Modifier
+            .width(430.dp)
+            .nuvioGlass(GlassRole.PANEL, shape = shape)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (nextEpisode.thumbnail != null) {
+            NextEpisodeThumbnail(
+                thumbnail = nextEpisode.thumbnail,
+                contentDescription = stringResource(R.string.cd_next_episode_thumbnail),
+                blurred = blurUnwatchedEpisodes,
+                width = 144.dp,
+                height = 81.dp,
+                corner = 10.dp,
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.still_watching_title),
+                color = Color.White.copy(alpha = 0.62f),
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = nextEpisodeDisplayLabel(nextEpisode),
+                color = Color.White,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+            Text(
+                text = mode.countdownSec?.let { stringResource(R.string.still_watching_countdown, it) }.orEmpty(),
+                color = Color.White.copy(alpha = 0.62f),
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                V2UpNextButton(
+                    label = stringResource(R.string.still_watching_continue),
+                    primary = true,
+                    onClick = onContinue,
+                    modifier = Modifier
+                        .focusRequester(continueFocusRequester)
+                        .focusProperties {
+                            if (isRtl) left = exitFocusRequester else right = exitFocusRequester
+                            if (isRtl) right = FocusRequester.Cancel else left = FocusRequester.Cancel
+                        }
+                        .onPlaced {
+                            if (!focusedOnce) {
+                                focusedOnce = true
+                                runCatching { continueFocusRequester.requestFocus() }
+                            }
+                        },
+                )
+                V2UpNextButton(
+                    label = stringResource(R.string.still_watching_exit),
+                    primary = false,
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .focusRequester(exitFocusRequester)
+                        .focusProperties {
+                            if (isRtl) right = continueFocusRequester else left = continueFocusRequester
+                            if (isRtl) left = FocusRequester.Cancel else right = FocusRequester.Cancel
+                        },
+                )
+            }
         }
     }
 }
