@@ -87,6 +87,10 @@ tube. Unit tests are included where the logic is testable; the commit messages e
 - **Tracker disconnected alert**: when Trakt, Simkl, MDBList or WeTrakr is signed out by its service (not
   by you), Home shows one dialog after the start animation, with when it happened, **Reconnect** (opens the
   tracker settings) and **Leave off**. Either answer clears it until a new sign-out.
+  It shows what the service answered, in small text.
+- **Trakt signs out only when Trakt itself rejects the sign-in**: a 403 or a web page on token refresh
+  (Cloudflare's block page, an outage page) is retried later instead of clearing the sign-in, and a newer
+  sign-in saved meanwhile is kept.
 
 ## Performance (`try-perf`)
 
