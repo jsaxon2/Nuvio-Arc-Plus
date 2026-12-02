@@ -80,6 +80,16 @@ internal fun TrackerDisconnectedDialogHost(onReconnect: () -> Unit) {
                     ),
                     color = NuvioTheme.colors.TextSecondary
                 )
+                // Fork: what the service answered, small, for working out why it happened.
+                if (notice.reason.isNotBlank()) {
+                    Text(
+                        text = notice.reason,
+                        style = androidx.tv.material3.MaterialTheme.typography.labelSmall,
+                        color = NuvioTheme.colors.TextTertiary,
+                        maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                }
             }
         }
         Row(

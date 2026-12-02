@@ -14,6 +14,7 @@ import kotlinx.coroutines.test.runTest
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 import retrofit2.Response
@@ -90,6 +91,55 @@ class TraktAuthServiceTest {
         assertFalse(service.refreshTokenIfNeeded(force = true))
 
         coVerify(exactly = 2) { traktApi.refreshToken(any()) }
+        coVerify(exactly = 0) { authSessionNoticeDataStore.markTraktReconnectRequired() }
+        coVerify(exactly = 0) { traktAuthDataStore.clearAuth() }
+    }
+
+    @Test
+    fun `a 403 or a web page on refresh keeps the sign-in`() = runTest {
+        listOf(
+            Response.error<com.nuvio.tv.data.remote.dto.trakt.TraktTokenResponseDto>(403, "forbidden".toResponseBody()),
+            Response.error(400, "<!DOCTYPE html><html><title>Just a moment...</title></html>".toResponseBody()),
+        ).forEach { reply ->
+            val traktApi = mockk<TraktApi>()
+            val traktAuthDataStore = mockk<TraktAuthDataStore>()
+            val authSessionNoticeDataStore = mockk<AuthSessionNoticeDataStore>()
+            coEvery { traktAuthDataStore.getCurrentState() } returns authenticatedState()
+            coEvery { traktApi.refreshToken(any()) } returns reply
+            val service = TraktAuthService(
+                context = mockk<Context>(relaxed = true),
+                traktApi = traktApi,
+                traktAuthDataStore = traktAuthDataStore,
+                authSessionNoticeDataStore = authSessionNoticeDataStore
+            )
+
+            assertFalse(service.refreshTokenIfNeeded(force = true))
+
+            coVerify(exactly = 0) { authSessionNoticeDataStore.markTraktReconnectRequired() }
+            coVerify(exactly = 0) { traktAuthDataStore.clearAuth() }
+        }
+    }
+
+    @Test
+    fun `a rejected refresh keeps a newer sign-in saved meanwhile`() = runTest {
+        val traktApi = mockk<TraktApi>()
+        val traktAuthDataStore = mockk<TraktAuthDataStore>()
+        val authSessionNoticeDataStore = mockk<AuthSessionNoticeDataStore>()
+        var authState = authenticatedState()
+        coEvery { traktAuthDataStore.getCurrentState() } answers { authState }
+        coEvery { traktApi.refreshToken(any()) } answers {
+            authState = authState.copy(refreshToken = "newer-refresh-token")
+            Response.error(400, "{\"error\":\"invalid_grant\"}".toResponseBody())
+        }
+        val service = TraktAuthService(
+            context = mockk<Context>(relaxed = true),
+            traktApi = traktApi,
+            traktAuthDataStore = traktAuthDataStore,
+            authSessionNoticeDataStore = authSessionNoticeDataStore
+        )
+
+        assertTrue(service.refreshTokenIfNeeded(force = true))
+
         coVerify(exactly = 0) { authSessionNoticeDataStore.markTraktReconnectRequired() }
         coVerify(exactly = 0) { traktAuthDataStore.clearAuth() }
     }

@@ -276,6 +276,7 @@ class TraktAuthService @Inject constructor(
             }
 
             var lastFatalStatusCode: Int? = null
+            var lastFatalReply = ""
             for (attempt in 1..2) {
                 trace("refreshTokenIfNeeded: refreshing token (force=$force, attempt=$attempt)")
                 val response = try {
@@ -302,20 +303,32 @@ class TraktAuthService @Inject constructor(
                 }
 
                 trace("refreshTokenIfNeeded: failed code=${response.code()} attempt=$attempt")
+                val reply = runCatching { response.errorBody()?.string() }.getOrNull().orEmpty()
+                // Fork: only a real answer from Trakt signs out. 403 and web pages (Cloudflare's block or challenge
+                // page, an outage page) say nothing about the sign-in, so they are retried later like a network error.
                 val isCredentialRejection =
-                    response.code() == 400 || response.code() == 401 || response.code() == 403
+                    (response.code() == 400 || response.code() == 401) && !looksLikeWebPage(reply)
                 if (!isCredentialRejection) {
-                    Log.w("TraktAuthService", "Token refresh failed with HTTP ${response.code()}; keeping credentials")
+                    Log.w(
+                        "TraktAuthService",
+                        "Token refresh failed with HTTP ${response.code()}; keeping credentials: ${replySnippet(reply)}"
+                    )
                     return@withLock false
                 }
                 lastFatalStatusCode = response.code()
+                lastFatalReply = reply
                 if (attempt < 2) {
                     delay(refreshFatalRetryDelayMs)
                 }
             }
             lastFatalStatusCode?.let { statusCode ->
+                // Fork: a newer sign-in may have been saved meanwhile; it is the one to keep.
+                if (getCurrentAuthState().refreshToken != refreshToken) {
+                    Log.w("TraktAuthService", "Token refresh rejected with HTTP $statusCode, but a newer token is saved")
+                    return@withLock true
+                }
                 Log.w("TraktAuthService", "Token refresh rejected with HTTP $statusCode; clearing credentials")
-                invalidateCredentials(statusCode)
+                invalidateCredentials(statusCode, replySnippet(lastFatalReply))
             }
             false
         }
@@ -571,9 +584,17 @@ class TraktAuthService @Inject constructor(
         }
     }
 
-    private suspend fun invalidateCredentials(statusCode: Int) {
-        // Fork: tell the viewer, so they can reconnect.
-        com.nuvio.tv.core.tracking.TrackerDisconnectNotices.report("Trakt", "HTTP $statusCode on token refresh")
+    private fun looksLikeWebPage(reply: String): Boolean {
+        val start = reply.trimStart().take(64).lowercase()
+        return start.startsWith("<") || "<html" in start || "<!doctype" in start
+    }
+
+    private fun replySnippet(reply: String): String =
+        reply.replace(Regex("\\s+"), " ").trim().take(160).ifEmpty { "no reply body" }
+
+    private suspend fun invalidateCredentials(statusCode: Int, reply: String) {
+        // Fork: tell the viewer, so they can reconnect; the reply is kept, as the log does not last on small boxes.
+        com.nuvio.tv.core.tracking.TrackerDisconnectNotices.report("Trakt", "HTTP $statusCode on token refresh: $reply")
         authSessionNoticeDataStore.markTraktReconnectRequired()
         traktAuthDataStore.clearAuth()
         tripCircuit("Token refresh returned $statusCode")
