@@ -37,6 +37,10 @@ tube. Unit tests are included where the logic is testable; the commit messages e
   and MDBList (`POST /sync/dropped`) — then clears the card as Remove does. History, ratings and the Nuvio
   library are left alone. A note says which trackers took it.
 
+- **Ambient mode uses the same catalogs as Home**: built-in lists (your Library source's lists, such as
+  WeTrakr, Trakt or Simkl) and media servers can be picked, not only add-ons. If the chosen catalogs give no
+  pictures (a stale hero pick, a list that needs a sign-in), it shows your Home rows instead of a black screen.
+
 ## Details page
 
 - **TMDB reviews** as an alternative to Trakt reviews (setting), with the TMDB logo in the review popup.

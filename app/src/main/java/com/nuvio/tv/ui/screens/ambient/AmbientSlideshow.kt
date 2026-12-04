@@ -1,6 +1,7 @@
 package com.nuvio.tv.ui.screens.ambient
 
 import android.content.Context
+import android.util.Log
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -257,6 +258,12 @@ private suspend fun loadBitmap(
         .data(url)
         .apply { targetSize?.let { (width, height) -> size(width, height) } }
         .build()
-    val result = context.imageLoader.execute(request) as? SuccessResult ?: return null
-    return runCatching { result.image.toBitmap().asImageBitmap() }.getOrNull()
+    val raw = context.imageLoader.execute(request)
+    val result = raw as? SuccessResult ?: run {
+        Log.w("AmbientMode", "image failed $url: ${(raw as? coil3.request.ErrorResult)?.throwable}")
+        return null
+    }
+    return runCatching { result.image.toBitmap().asImageBitmap() }
+        .onFailure { Log.w("AmbientMode", "bitmap failed $url: $it") }
+        .getOrNull()
 }

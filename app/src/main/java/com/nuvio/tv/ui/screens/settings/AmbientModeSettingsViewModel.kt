@@ -2,7 +2,9 @@ package com.nuvio.tv.ui.screens.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nuvio.tv.core.catalog.BuiltInCatalogs
 import com.nuvio.tv.data.local.AmbientModeDataStore
+import com.nuvio.tv.data.mediaserver.ServerCatalog
 import com.nuvio.tv.domain.model.AmbientModeSettings
 import com.nuvio.tv.domain.model.enabledAddons
 import com.nuvio.tv.domain.repository.AddonRepository
@@ -25,12 +27,17 @@ data class AmbientModeSettingsUiState(
 @HiltViewModel
 class AmbientModeSettingsViewModel @Inject constructor(
     private val dataStore: AmbientModeDataStore,
-    addonRepository: AddonRepository
+    addonRepository: AddonRepository,
+    serverCatalog: ServerCatalog,
+    builtInCatalogs: BuiltInCatalogs
 ) : ViewModel() {
 
+    // Fork: offer the same sources Home shows (media servers and built-in lists such as WeTrakr), not only add-ons.
     val uiState: StateFlow<AmbientModeSettingsUiState> = combine(
         dataStore.settings,
-        addonRepository.getInstalledAddons().map { it.enabledAddons().ambientCatalogs() }
+        combine(addonRepository.getInstalledAddons(), serverCatalog.addons, builtInCatalogs.addons) { installed, servers, builtIn ->
+            (installed.enabledAddons() + servers + builtIn).ambientCatalogs()
+        }
     ) { settings, catalogs ->
         AmbientModeSettingsUiState(settings = settings, catalogs = catalogs)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AmbientModeSettingsUiState())

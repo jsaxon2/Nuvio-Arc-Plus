@@ -1,6 +1,8 @@
 package com.nuvio.tv.ui.screens.ambient
 
 import android.content.Context
+import android.util.Log
+import com.nuvio.tv.core.catalog.BuiltInCatalogs
 import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.core.tmdb.MetaPreviewEnricher
 import com.nuvio.tv.core.util.filterReleasedItems
@@ -37,20 +39,39 @@ class AmbientSlideLoader @Inject constructor(
     private val catalogRepository: CatalogRepository,
     private val layoutPreferenceDataStore: LayoutPreferenceDataStore,
     private val tmdbSettingsDataStore: TmdbSettingsDataStore,
-    private val metaPreviewEnricher: MetaPreviewEnricher
+    private val metaPreviewEnricher: MetaPreviewEnricher,
+    private val builtInCatalogs: BuiltInCatalogs
 ) {
     suspend fun load(selectedKeys: List<String>): List<AmbientSlide> = coroutineScope {
+        // Fork: built-in lists (WeTrakr and the like) count too, as they do on Home.
         val addons = addonRepository.getInstalledAddons().first().enabledAddons() +
-            serverCatalog.addons.first()
+            serverCatalog.addons.first() + builtInCatalogs.addons.first()
         val catalogs = addons.ambientCatalogs()
         val keys = selectedKeys.ifEmpty { layoutPreferenceDataStore.heroCatalogSelections.first() }
+        val hideUnreleased = layoutPreferenceDataStore.hideUnreleasedContent.first()
+        val homeRows = homeRowCatalogs(catalogs)
         val chosen = keys
             .mapNotNull { key -> catalogs.firstOrNull { it.key == key } }
-            .ifEmpty { catalogs.filter { it.catalog.shouldShowOnHome() }.take(1) }
+            .ifEmpty { homeRows }
             .take(AmbientModeSettings.MAX_CATALOGS)
-        val hideUnreleased = layoutPreferenceDataStore.hideUnreleasedContent.first()
 
-        val rows = chosen.map { entry -> async { fetchItems(entry, hideUnreleased) } }.awaitAll()
+        // Fork: a chosen catalog that gives no pictures (a stale hero pick, a list that needs a sign-in)
+        // falls back to the Home rows instead of leaving the screen black.
+        val slides = slidesFrom(chosen, hideUnreleased)
+        val fallback = homeRows.filterNot { it in chosen }.take(AmbientModeSettings.MAX_CATALOGS)
+        if (slides.isEmpty() && fallback.isNotEmpty()) {
+            Log.d("AmbientMode", "no pictures from ${chosen.map { it.key }}, using Home rows ${fallback.map { it.key }}")
+            slidesFrom(fallback, hideUnreleased)
+        } else {
+            slides
+        }
+    }
+
+    private suspend fun slidesFrom(
+        entries: List<AmbientCatalog>,
+        hideUnreleased: Boolean
+    ): List<AmbientSlide> = coroutineScope {
+        val rows = entries.map { entry -> async { fetchItems(entry, hideUnreleased) } }.awaitAll()
         val items = rows.interleave().distinctBy { "${it.apiType}:${it.id}" }.take(MAX_SLIDES)
 
         val tmdbSettings = tmdbSettingsDataStore.settings.value
@@ -59,6 +80,14 @@ class AmbientSlideLoader @Inject constructor(
         val enriched = if (useTmdb) metaPreviewEnricher.enrich(items, tmdbSettings) else items
 
         enriched.mapNotNull { it.toSlide() }.shuffled()
+    }
+
+    private suspend fun homeRowCatalogs(catalogs: List<AmbientCatalog>): List<AmbientCatalog> {
+        val disabled = layoutPreferenceDataStore.disabledHomeCatalogKeys.first().toSet()
+        val order = layoutPreferenceDataStore.homeCatalogOrderKeys.first()
+        val shown = catalogs.filter { it.catalog.shouldShowOnHome() && it.key !in disabled }
+        val ordered = order.mapNotNull { key -> shown.firstOrNull { it.key == key } }
+        return (ordered + shown).distinct()
     }
 
     private suspend fun fetchItems(entry: AmbientCatalog, hideUnreleased: Boolean): List<MetaPreview> {
@@ -73,7 +102,10 @@ class AmbientSlideLoader @Inject constructor(
             skipStep = entry.catalog.skipStep(),
             supportsSkip = entry.catalog.supportsExtra("skip")
         ).first { it !is NetworkResult.Loading }
-        val row = (result as? NetworkResult.Success)?.data ?: return emptyList()
+        val row = (result as? NetworkResult.Success)?.data ?: run {
+            Log.w("AmbientMode", "catalog ${entry.key} gave ${result::class.simpleName}: ${(result as? NetworkResult.Error)?.message}")
+            return emptyList()
+        }
         val visible = if (hideUnreleased) row.filterReleasedItems(LocalDate.now()) else row
         return visible.items.take(ITEMS_PER_CATALOG)
     }
