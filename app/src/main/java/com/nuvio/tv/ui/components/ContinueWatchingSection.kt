@@ -672,7 +672,8 @@ fun ContinueWatchingCard(
             .then(if (isPillStyle) Modifier else Modifier.width(cardWidth))
             // One description per card: the artwork, texts and badge inside are not read one by one.
             .semantics { contentDescription = cardDescription }
-            .rowFocusRing(isFocused, cwCardShape)
+            // Fork: a pill draws its own edge, so it changes with the fill instead of gliding after it.
+            .then(if (isPillStyle) Modifier else Modifier.rowFocusRing(isFocused, cwCardShape))
             .recompositionHighlighter()
             .onPreviewKeyEvent { event ->
                 val native = event.nativeKeyEvent
@@ -709,7 +710,11 @@ fun ContinueWatchingCard(
             val ring = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs)
             remember(ring, cwCardShape) { Border(border = ring, shape = cwCardShape) }
         },
-        ownFocusEdge = rowOwnFocusEdge(isFocused, cwCardShape)
+        ownFocusEdge = if (isPillStyle && isV2) {
+            remember(cwCardShape, isFocused) { OwnFocusEdge(cwCardShape, isFocused) }
+        } else {
+            rowOwnFocusEdge(isFocused, cwCardShape)
+        }
     ) {
         if (isPillStyle) {
             PillCardContent(

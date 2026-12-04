@@ -1424,8 +1424,10 @@ internal fun ModernRowSection(
                         row.key == MODERN_CONTINUE_WATCHING_MOVIES_ROW_KEY ||
                         row.key == MODERN_UPCOMING_ROW_KEY || row.key == MODERN_COMING_UP_ROW_KEY
                     // Straight from the card's focus callback: the ring must start gliding before the row scrolls.
-                    val onFocusGained = remember(row.key, index) {
-                        { focusGlide.moveTo(index, rowListState, focusGlideScope) }
+                    // Fork: pills draw their own edge, so their rows show no gliding ring.
+                    val pillRow = isContinueWatchingRow && continueWatchingCardStyle == ContinueWatchingCardStyle.PILL
+                    val onFocusGained = remember(row.key, index, pillRow) {
+                        if (pillRow) ({}) else ({ focusGlide.moveTo(index, rowListState, focusGlideScope) })
                     }
                     val onFocused = remember(row.key, index, isContinueWatchingRow) {
                         {
