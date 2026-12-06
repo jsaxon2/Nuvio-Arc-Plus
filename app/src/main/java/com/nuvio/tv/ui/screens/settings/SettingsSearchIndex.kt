@@ -112,6 +112,7 @@ internal val SETTINGS_SEARCH_ENTRIES: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry(R.string.layout_watched_titles, R.string.layout_watched_titles_sub, SettingsCategory.LAYOUT, layout = LayoutSection.HOME_CONTENT, modes = SettingsSearchModes.ADVANCED),
     SettingsSearchEntry(R.string.layout_show_discover, R.string.layout_show_discover_sub, SettingsCategory.LAYOUT, layout = LayoutSection.SIDEBAR, modes = SettingsSearchModes.ADVANCED),
     SettingsSearchEntry(R.string.layout_discover_location_action, 0, SettingsCategory.LAYOUT, layout = LayoutSection.SIDEBAR, modes = SettingsSearchModes.ADVANCED),
+    SettingsSearchEntry(R.string.layout_hold_back_row_end, R.string.layout_hold_back_row_end_sub, SettingsCategory.LAYOUT, layout = LayoutSection.SIDEBAR, keywords = listOf("back", "hold", "long press", "row", "end", "last", "jump", "continue watching")),
     SettingsSearchEntry(R.string.mdblist_enable_title, R.string.mdblist_enable_subtitle, SettingsCategory.INTEGRATION, integration = IntegrationSettingsSection.MdbList),
     SettingsSearchEntry(R.string.mdblist_api_key_title, R.string.mdblist_ratings_credentials_subtitle, SettingsCategory.INTEGRATION, integration = IntegrationSettingsSection.MdbList),
     SettingsSearchEntry(R.string.mdblist_account_title, R.string.mdblist_account_subtitle, SettingsCategory.INTEGRATION, integration = IntegrationSettingsSection.MdbList),

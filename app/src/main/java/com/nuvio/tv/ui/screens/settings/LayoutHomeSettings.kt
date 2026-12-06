@@ -253,6 +253,12 @@ internal fun LayoutSidebarSection(
         rememberedLocation = uiState.lastNonOffDiscoverLocation,
         onLocationSelected = { location -> onEvent(LayoutSettingsEvent.SetDiscoverLocation(location)) }
     )
+    SettingsToggleRow(
+        title = stringResource(R.string.layout_hold_back_row_end),
+        subtitle = stringResource(R.string.layout_hold_back_row_end_sub),
+        checked = uiState.holdBackJumpsToRowEnd,
+        onToggle = { onEvent(LayoutSettingsEvent.SetHoldBackJumpsToRowEnd(!uiState.holdBackJumpsToRowEnd)) }
+    )
 }
 
 @Composable

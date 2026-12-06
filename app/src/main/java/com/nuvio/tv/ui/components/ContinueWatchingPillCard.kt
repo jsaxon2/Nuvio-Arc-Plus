@@ -1,11 +1,18 @@
 package com.nuvio.tv.ui.components
 
 import androidx.compose.foundation.Canvas
+import androidx.tv.material3.Icon
+import com.nuvio.tv.R
+import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -13,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -20,6 +28,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,6 +45,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,10 +66,13 @@ internal val PillCardShape = RoundedCornerShape(percent = 50)
 /** Fork: a pill is as wide as its text needs, between these multiples of its height; longer text scrolls on focus. */
 internal const val PILL_MIN_WIDTH_RATIO = 2.6f
 internal const val PILL_MAX_WIDTH_RATIO = 3.5f
+private val PILL_CHIP_PADDING = 7.dp
 
 /**
  * Fork: the Pill style of a Continue watching card. A round picture with the watched part drawn as a ring
- * around it (in the theme colour), then the title and a line with the episode and time left. Glass in the V2
+ * around it (in the theme colour), then the title and a line with the episode and time left. Chips in the
+ * top right corner give an upcoming episode's air time ([badgeText]). Otherwise Next or New ([labelText]) and
+ * the episodes left get their own line above the title, so the title keeps its whole width. Glass in the V2
  * look, the card colour otherwise. The card frame around it handles focus, clicks and the long press.
  */
 @Composable
@@ -73,12 +90,23 @@ internal fun PillCardContent(
     hasProgress: Boolean,
     height: Dp,
     episodesLeftText: String? = null,
+    badgeText: String? = null,
+    labelText: String? = null,
+    /** Fork: a shuffled show shows the shuffle icon where the count goes. */
+    shuffle: Boolean = false,
     onImageError: () -> Unit,
 ) {
     val accent = NuvioTheme.colors.Secondary
     val track = Color.White.copy(alpha = 0.18f)
     // The round part keeps the unfocused colour, so the progress ring stays clear when the pill lights up.
     val ringBacking = NuvioTheme.colors.BackgroundCard
+    val density = LocalDensity.current
+    // The chips sit over the title line, so the title stops short of them.
+    var chipsWidth by remember { mutableStateOf(0.dp) }
+    val cornerEpisodesLeft = episodesLeftText.takeIf { badgeText != null }
+    val chipLine = badgeText == null && (labelText != null || episodesLeftText != null || shuffle)
+    val hasChips = cornerEpisodesLeft != null || badgeText != null
+    val titleEndRoom = if (hasChips) (chipsWidth + height * 0.3f - 16.dp + 6.dp).coerceAtLeast(0.dp) else 0.dp
     val surface = if (isV2) {
         Modifier.nuvioGlass(GlassRole.CONTROL, focused.value, PillCardShape)
     } else {
@@ -86,13 +114,15 @@ internal fun PillCardContent(
     }
     Box(
         modifier = Modifier
-            .widthIn(min = height * PILL_MIN_WIDTH_RATIO, max = height * PILL_MAX_WIDTH_RATIO)
             .height(height)
+            .widthIn(min = height * PILL_MIN_WIDTH_RATIO, max = height * PILL_MAX_WIDTH_RATIO)
+            // As wide as the text needs within those bounds, so the chip line can reach the right end.
+            .width(IntrinsicSize.Max)
             .then(surface)
     ) {
     Row(
         modifier = Modifier
-            .fillMaxHeight()
+            .fillMaxSize()
             .padding(start = 6.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -135,10 +165,7 @@ internal fun PillCardContent(
         }
         Spacer(Modifier.width(10.dp))
         Column(
-            modifier = Modifier
-                .weight(1f, fill = false)
-                // Room for the episodes-left chip in the top right corner.
-                .padding(end = if (episodesLeftText != null) 40.dp else 0.dp),
+            modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.Center,
         ) {
             Text(
@@ -147,7 +174,9 @@ internal fun PillCardContent(
                 color = NuvioTheme.colors.TextPrimary,
                 maxLines = 1,
                 overflow = if (titleMarqueeActive.value) TextOverflow.Clip else TextOverflow.Ellipsis,
-                modifier = if (titleMarqueeActive.value) Modifier.basicMarquee() else Modifier,
+                modifier = Modifier
+                    .padding(end = titleEndRoom)
+                    .then(if (titleMarqueeActive.value) Modifier.basicMarquee() else Modifier),
             )
             if (subtitle.isNotBlank()) {
                 Text(
@@ -161,21 +190,61 @@ internal fun PillCardContent(
             }
         }
     }
-    if (episodesLeftText != null) {
-        Text(
-            text = episodesLeftText,
-            style = MaterialTheme.typography.labelSmall,
-            color = NuvioTheme.colors.TextPrimary,
-            maxLines = 1,
+    if (chipLine) {
+        // Above the title, at the corner chips' height, from where the text starts to the corner chips' place.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = height * 0.12f, start = height + 4.dp, end = height * 0.3f),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // Moved left by the chip's padding, so its first letter lines up with the title's.
+            labelText?.let { PillChip(it, Modifier.offset(x = -PILL_CHIP_PADDING)) }
+            Spacer(Modifier.weight(1f).widthIn(min = 8.dp))
+            episodesLeftText?.let { PillChip(it) } ?: if (shuffle) PillShuffleChip() else Unit
+        }
+    }
+    if (hasChips) {
+        Row(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(top = height * 0.12f, end = height * 0.3f)
-                .clip(RoundedCornerShape(percent = 50))
-                .background(Color.Black.copy(alpha = 0.45f))
-                .padding(horizontal = 7.dp, vertical = 1.dp),
-        )
+                .onSizeChanged { chipsWidth = with(density) { it.width.toDp() } },
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            badgeText?.let { PillChip(it) }
+            cornerEpisodesLeft?.let { PillChip(it) }
+        }
     }
     }
+}
+
+@Composable
+private fun PillShuffleChip() {
+    Icon(
+        imageVector = Icons.Default.Shuffle,
+        contentDescription = stringResource(R.string.shuffle_badge),
+        tint = NuvioTheme.colors.TextPrimary,
+        modifier = Modifier
+            .clip(RoundedCornerShape(percent = 50))
+            .background(Color.Black.copy(alpha = 0.45f))
+            .padding(horizontal = PILL_CHIP_PADDING, vertical = 1.dp)
+            .size(14.dp),
+    )
+}
+
+@Composable
+private fun PillChip(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        color = NuvioTheme.colors.TextPrimary,
+        maxLines = 1,
+        modifier = modifier
+            .clip(RoundedCornerShape(percent = 50))
+            .background(Color.Black.copy(alpha = 0.45f))
+            .padding(horizontal = PILL_CHIP_PADDING, vertical = 1.dp),
+    )
 }
 
 /** Fork: the settings preview of the Pill style. */

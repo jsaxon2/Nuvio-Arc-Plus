@@ -405,7 +405,8 @@ class WatchProgressRepositoryImpl @Inject constructor(
         } else {
             null
         }
-        val shouldOverrideName = progress.name.isBlank() || progress.name == progress.contentId
+        val shouldOverrideName = progress.name.isBlank() || progress.name == progress.contentId ||
+            com.nuvio.tv.domain.model.stripTrailingEpisodeCode(progress.name) != null
         val backdrop = progress.backdrop
             ?: metadata.backdrop
             ?: episodeMeta?.thumbnail
@@ -414,7 +415,9 @@ class WatchProgressRepositoryImpl @Inject constructor(
         val runtimeMs = episodeRuntimeMs.takeIf { it > 0 } ?: metadata.runtimeMs
 
         return progress.copy(
-            name = if (shouldOverrideName) metadata.name ?: progress.name else progress.name,
+            name = if (shouldOverrideName) {
+                metadata.name ?: com.nuvio.tv.domain.model.stripTrailingEpisodeCode(progress.name) ?: progress.name
+            } else progress.name,
             poster = progress.poster ?: metadata.poster,
             backdrop = backdrop,
             logo = progress.logo ?: metadata.logo,
@@ -673,7 +676,12 @@ class WatchProgressRepositoryImpl @Inject constructor(
                                     !isMalformedNextUpSeedContentId(item.contentId)
                             }
                             .groupBy { it.contentId }
-                            .mapNotNull { (_, episodes) ->
+                            .mapNotNull { (_, allEpisodes) ->
+                                // Fork: a few watches filed under a year-numbered season (2026)
+                                // would outrank the ordinary seasons (25) and point next up at
+                                // an episode the show's episode list doesn't have.
+                                val ordinary = allEpisodes.filter { (it.season ?: 0) < 1900 }
+                                val episodes = if (ordinary.isEmpty()) allEpisodes else ordinary
                                 val latest = episodes.maxWithOrNull(
                                     if (useFurthest) {
                                         compareBy<WatchedItem> { it.season ?: 0 }

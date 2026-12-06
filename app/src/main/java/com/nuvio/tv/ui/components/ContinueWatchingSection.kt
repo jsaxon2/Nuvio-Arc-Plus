@@ -657,6 +657,9 @@ fun ContinueWatchingCard(
     val bgCardColor = NuvioTheme.colors.BackgroundCard
     val backgroundPainter = remember(bgCardColor) { androidx.compose.ui.graphics.painter.ColorPainter(bgCardColor) }
 
+    // Fork: the gliding row ring is a Maximum-quality extra for pills.
+    val pillOwnEdge = isPillStyle && com.nuvio.tv.ui.v2.quality.LocalVisualQuality.current.tier !=
+        com.nuvio.tv.ui.v2.quality.VisualQualityTier.MAXIMUM
     NuvioCard(
         onClick = {
             if (longPressTriggered) {
@@ -672,8 +675,8 @@ fun ContinueWatchingCard(
             .then(if (isPillStyle) Modifier else Modifier.width(cardWidth))
             // One description per card: the artwork, texts and badge inside are not read one by one.
             .semantics { contentDescription = cardDescription }
-            // Fork: a pill draws its own edge, so it changes with the fill instead of gliding after it.
-            .then(if (isPillStyle) Modifier else Modifier.rowFocusRing(isFocused, cwCardShape))
+            // Fork: below Maximum quality a pill draws its own edge, so it changes with the fill instead of gliding after it.
+            .then(if (pillOwnEdge) Modifier else Modifier.rowFocusRing(isFocused, cwCardShape))
             .recompositionHighlighter()
             .onPreviewKeyEvent { event ->
                 val native = event.nativeKeyEvent
@@ -710,13 +713,16 @@ fun ContinueWatchingCard(
             val ring = NuvioTheme.focusRing.border(NuvioTheme.spacing.xxs)
             remember(ring, cwCardShape) { Border(border = ring, shape = cwCardShape) }
         },
-        ownFocusEdge = if (isPillStyle && isV2) {
+        ownFocusEdge = if (pillOwnEdge && isV2) {
             remember(cwCardShape, isFocused) { OwnFocusEdge(cwCardShape, isFocused) }
         } else {
             rowOwnFocusEdge(isFocused, cwCardShape)
         }
     ) {
         if (isPillStyle) {
+            // Coming up cards and unaired episodes keep their label in the corner.
+            val pillAirTime = nextUp != null && ((nextUp.comingUpKey != null && !nextUp.isReleaseAlert) ||
+                (!nextUp.hasAired && !nextUp.isReleaseAlert && nextUp.badgeLabel == null))
             PillCardContent(
                 imageRequest = imageRequest,
                 hasImage = effectiveImageModel != null,
@@ -724,8 +730,10 @@ fun ContinueWatchingCard(
                 isV2 = isV2,
                 focused = isFocused,
                 title = titleText,
-                subtitle = remember(episodeStr, episodeTitle, badgeText) {
-                    listOfNotNull(episodeStr, episodeTitle, badgeText).filter { it.isNotBlank() }.joinToString(" · ")
+                // Fork: an episode's air time, Next or New goes in a chip; time left on a started one stays in the line.
+                subtitle = remember(episodeStr, episodeTitle, badgeText, nextUp) {
+                    listOfNotNull(episodeStr, episodeTitle, badgeText.takeIf { nextUp == null })
+                        .filter { it.isNotBlank() }.joinToString(" · ")
                 },
                 titleStyle = titleStyle,
                 titleMarqueeActive = titleMarqueeActive,
@@ -733,6 +741,13 @@ fun ContinueWatchingCard(
                 hasProgress = progress != null,
                 height = imageHeight,
                 episodesLeftText = episodesLeftPillText,
+                // Fork: a shuffled show has no count (its order is random); the shuffle icon goes there.
+                shuffle = item.shufflePlayback,
+                // Coming up's label sits in the corner; Next or New gets its own line.
+                badgeText = badgeText.takeIf { nextUp != null && pillAirTime },
+                // A started episode reads Resume where a next one reads Next.
+                labelText = if (nextUp == null) strResume.takeIf { !episodeStr.isNullOrBlank() }
+                    else badgeText.takeIf { !pillAirTime },
                 onImageError = {
                     if (!usesFallbackImage && effectiveImageModel != null) {
                         brokenImageUrls.add(effectiveImageModel)

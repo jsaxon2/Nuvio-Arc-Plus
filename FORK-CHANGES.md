@@ -31,7 +31,15 @@ tube. Unit tests are included where the logic is testable; the commit messages e
   as a ring around it, the title, a line with the episode and time left, and the episodes left in the top right.
   Each pill is as wide as its text between a minimum and a maximum; longer text scrolls on focus. Glass in the V2
   look (the ring area keeps its colour when the pill lights up), the card colour otherwise. Modern, Classic and
-  Grid layouts.
+  Grid layouts. The top line shows a Resume or New chip, and a shuffled show shows a shuffle icon where the
+  count goes.
+- **Coming up hands over to Continue Watching**: once an episode of a show you follow airs, it moves into
+  Continue Watching (S1 E1 for a show you haven't started) with its episodes-left count.
+- **Shuffled shows show a new episode first**: when a new episode airs past the furthest one you watched, the
+  card is a plain Next card with its count; once you're caught up it goes back to shuffle.
+- **Resetting progress keeps the show in Continue Watching** as a Next card with its count, for older shows too.
+- **Show names lose a stray episode code**: a saved name like "Show S02E05" (from a player or file title)
+  gives way to the show's own name.
 - **Drop show** in the Continue Watching long-press menu (shows only): marks the show Dropped on every
   connected tracker — Simkl (moves to Dropped), WeTrakr (Dropped list), Trakt (`POST users/hidden/dropped`)
   and MDBList (`POST /sync/dropped`) — then clears the card as Remove does. History, ratings and the Nuvio
@@ -79,7 +87,9 @@ tube. Unit tests are included where the logic is testable; the commit messages e
 ## Settings
 
 - **Settings search finds this build's settings**: Recently Watched (and its window), the clock, the OSD
-  line and TMDB reviews.
+  line, TMDB reviews and the row-end jump.
+- **Hold Back to jump to the end of the row** (Sidebar & Navigation): holding Back on a Home row jumps to its last
+  card instead of opening the sidebar.
 
 ## Trackers and data
 

@@ -24,6 +24,8 @@ data class HomeUiState(
     val upcomingItems: List<ContinueWatchingItem> = emptyList(),
     /** The Calendar's "Coming up" row, empty while the row is switched off. */
     val comingUpItems: List<ContinueWatchingItem> = emptyList(),
+    /** Fork: "New" episodes Coming up hands to Continue Watching from the day after they come out. */
+    val handedOverItems: List<ContinueWatchingItem> = emptyList(),
     /** True while the Coming up row is on: it shows the Upcoming episodes and the Upcoming row stays hidden. */
     val upcomingInComingUp: Boolean = false,
     val isLoading: Boolean = true,

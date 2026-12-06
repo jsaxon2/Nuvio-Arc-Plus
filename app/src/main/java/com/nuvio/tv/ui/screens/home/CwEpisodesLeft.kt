@@ -151,12 +151,16 @@ private fun ContinueWatchingItem.lookupProgress(): WatchProgress = when (this) {
 internal fun HomeViewModel.observeCwEpisodeListsPipeline() {
     viewModelScope.launch {
         uiState
-            .map { it.continueWatchingItems }
+            // Fork: Coming up's handed-over cards are on the row too.
+            .map { it.continueWatchingItems to it.handedOverItems }
             .distinctUntilChanged()
-            .combine(layoutPreferenceDataStore.cwEpisodesLeftEnabled) { items, enabled -> items to enabled }
+            .combine(layoutPreferenceDataStore.cwEpisodesLeftEnabled) { (shown, handedOver), enabled ->
+                // Handed-over cards need their list even with counts off: it decides whether the episode is out.
+                if (enabled) shown + handedOver else handedOver
+            }
             .distinctUntilChanged()
-            .collectLatest { (items, enabled) ->
-                if (!enabled) return@collectLatest
+            .collectLatest { items ->
+                if (items.isEmpty()) return@collectLatest
                 withContext(Dispatchers.Default) {
                     cwEpisodeLists.update { current ->
                         keptEpisodeLists(current, items) { type, id -> knownEpisodeKeys(type, id) }

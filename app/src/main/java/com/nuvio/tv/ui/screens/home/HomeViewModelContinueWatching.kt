@@ -180,6 +180,26 @@ internal data class CwMetaSummary(
         )
 }
 
+/**
+ * Fork: the date of each series' newest aired episode, by the Continue Watching meta key ("type:id"), for the Last aired
+ * order. Filled as episode lists are read or loaded from storage.
+ */
+internal object CwLastAiredIndex {
+    private val dates = java.util.concurrent.ConcurrentHashMap<String, LocalDate>()
+
+    fun put(key: String, meta: CwMetaSummary?) {
+        val today = LocalDate.now()
+        // An episode counts from the day after it airs, so tonight's episode does not lift its series yet.
+        val date = meta?.videos
+            ?.filter { (it.season ?: 0) > 0 }
+            ?.mapNotNull { video -> parseEpisodeReleaseDate(video.released)?.takeIf { it.isBefore(today) } }
+            ?.maxOrNull()
+        if (date != null) dates[key] = date else dates.remove(key)
+    }
+
+    fun get(type: String, id: String): LocalDate? = dates["$type:$id"]
+}
+
 @kotlinx.serialization.Serializable
 internal data class CwVideoSummary(
     val id: String,
@@ -389,6 +409,19 @@ internal fun HomeViewModel.loadContinueWatchingPipeline() {
                                     watchProgressRepository.watchedItems.first(),
                                     snapshot.nextUpFromFurthestEpisode
                                 )
+                                // Fork: a started episode keeps an older series on the row. When its progress is
+                                // reset, the series falls to the older-seed path, which skips a series checked
+                                // recently, so the card vanished instead of turning back into Next.
+                                val startedSeriesIds = items
+                                    .filter { isSeriesTypeCW(it.contentType) && shouldTreatAsInProgressForContinueWatching(it) }
+                                    .mapTo(mutableSetOf()) { it.contentId }
+                                val lastStarted = cwStartedSeriesIds
+                                    ?.takeIf { (profile, _) -> profile == pipelineProfileId }?.second
+                                cwStartedSeriesIds = pipelineProfileId to startedSeriesIds
+                                if (lastStarted != null) {
+                                    val noLongerStarted = lastStarted - startedSeriesIds
+                                    if (noLongerStarted.isNotEmpty()) invalidateCwCachesForSeries(noLongerStarted)
+                                }
                                 // A running rewatch decides where its series sits in Next Up.
                                 val nextUpSeeds = applyRewatchRunPositions(seedsOutsideMixes, snapshot.rewatchRuns)
                                 val daysCap = snapshot.daysCap
@@ -1432,8 +1465,9 @@ private fun isMalformedNextUpSeedContentId(contentId: String?): Boolean {
     }
 }
 
-private fun choosePreferredNextUpSeed(items: List<WatchProgress>, nextUpFromFurthestEpisode: Boolean = true): WatchProgress? {
-    if (items.isEmpty()) return null
+private fun choosePreferredNextUpSeed(candidates: List<WatchProgress>, nextUpFromFurthestEpisode: Boolean = true): WatchProgress? {
+    if (candidates.isEmpty()) return null
+    val items = com.nuvio.tv.core.tracking.withoutStrayYearSeasons(candidates)
     val bestRank = items.minOf(::nextUpSeedSourceRank)
     return items
         .asSequence()
@@ -1912,13 +1946,15 @@ internal fun sortContinueWatchingItems(
             }
         }
 
+        // Fork: by the series' newest aired episode, not the card's own episode; a film or a series whose episode list is
+        // not known yet goes by the card's episode as before.
         ContinueWatchingSortMode.LAST_AIRED -> items.sortedWith(
             compareByDescending<ContinueWatchingItem> { item ->
-                val rawDate = when (item) {
-                    is ContinueWatchingItem.InProgress -> item.episodeReleased
-                    is ContinueWatchingItem.NextUp -> item.info.released
+                val (type, id, rawDate) = when (item) {
+                    is ContinueWatchingItem.InProgress -> Triple(item.progress.contentType, item.progress.contentId, item.episodeReleased)
+                    is ContinueWatchingItem.NextUp -> Triple(item.info.contentType, item.info.contentId, item.info.released)
                 }
-                parseEpisodeReleaseDate(rawDate)
+                CwLastAiredIndex.get(type, id) ?: parseEpisodeReleaseDate(rawDate)
             }.thenByDescending { item ->
                 when (item) {
                     is ContinueWatchingItem.InProgress -> item.progress.lastWatched
@@ -2062,7 +2098,10 @@ private suspend fun HomeViewModel.buildNextUpItem(
     }
     val seedMeta = resolveMetaForProgress(progress, cwMetaCache, debug)
 
-    val name = progress.name.trim().takeIf { it.isNotEmpty() }
+    // Fork: a saved name with the episode code on the end ("Tulsa King S02E05") gives way to the show's own name.
+    val savedName = progress.name.trim().takeIf { it.isNotEmpty() }
+    val nameWithoutEpisode = savedName?.let { com.nuvio.tv.domain.model.stripTrailingEpisodeCode(it) }
+    val name = (if (nameWithoutEpisode != null) seedMeta?.name?.takeIf { it.isNotBlank() } ?: nameWithoutEpisode else savedName)
         ?: seedMeta?.name
         ?: progress.contentId
     val releaseState = resolveNextUpReleaseState(
@@ -2519,9 +2558,19 @@ internal fun resolveNextUpVideoFromMeta(
 
     val todayLocal = LocalDate.now(ZoneId.systemDefault())
     val watchedEpisodeSeason = episodes[watchedIndex].season
-    val nextVideo = episodes.drop(watchedIndex + 1).firstOrNull { video ->
+    // Fork: an episode with no date after the last dated one is not out yet (as "episodes left" counts it); a show
+    // with no dates at all is taken as out.
+    val lastDatedIndex = episodes.indexOfLast { parseEpisodeReleaseDate(it.released) != null }
+    val nextVideo = episodes.withIndex().drop(watchedIndex + 1).firstOrNull { (index, video) ->
         if (video.season in progress.excludedNextUpSeasons) return@firstOrNull false
         val releaseDate = parseEpisodeReleaseDate(video.released)
+        if (releaseDate == null && lastDatedIndex >= 0 && index > lastDatedIndex) {
+            logNextUpDecision(
+                "skip contentId=${progress.contentId} name=${progress.name} reason=undated-after-last-dated " +
+                    "next=${video.season}x${video.episode}"
+            )
+            return@firstOrNull false
+        }
         val isSeasonRollover = video.season != watchedEpisodeSeason
         if (isSeasonRollover) {
             if (releaseDate == null) {
@@ -2551,7 +2600,7 @@ internal fun resolveNextUpVideoFromMeta(
             return@firstOrNull false
         }
         showUnairedNextUp
-    }
+    }?.value
 
     if (nextVideo == null) {
         logNextUpDecision(
@@ -2755,6 +2804,7 @@ private suspend fun HomeViewModel.resolveMetaForProgress(
         val stale = dueSummary
         if (resolved != null) {
             metaCache[cacheKey] = resolved
+            CwLastAiredIndex.put(cacheKey, resolved)
             cwMetaNegativeCacheTimestamps.remove(cacheKey)
             cwMetaStaleKeys -= cacheKey
             val keepUntilMs = cwMetaKeepUntilMs(
@@ -2774,6 +2824,7 @@ private suspend fun HomeViewModel.resolveMetaForProgress(
         } else if (stale != null) {
             // Keep the older list when a refresh fails and try again after the usual back-off.
             metaCache[cacheKey] = stale
+            CwLastAiredIndex.put(cacheKey, stale)
             cwMetaStaleKeys += cacheKey
             cwMetaRefreshAtMs[cacheKey] = nowMs + CW_META_NEGATIVE_CACHE_TTL_MS
         } else {
@@ -3590,6 +3641,10 @@ private fun HomeViewModel.removeNextUpCardLocally(dismissKey: String) {
                         item.info.seedSeason,
                         item.info.seedEpisode
                     ) == dismissKey
+            },
+            handedOverItems = state.handedOverItems.filterNot { item ->
+                item is ContinueWatchingItem.NextUp &&
+                    nextUpDismissKey(item.info.contentId, item.info.seedSeason, item.info.seedEpisode) == dismissKey
             },
             comingUpItems = state.comingUpItems.filterNot { item ->
                 item is ContinueWatchingItem.NextUp && item.info.upcomingOnly &&

@@ -462,6 +462,13 @@ open class MainActivity : ComponentActivity() {
 
         PluginRuntimeHooks.onActivityCreate(this)
 
+        // Fork: whether holding Back on a Home row jumps to its end instead of opening the sidebar.
+        lifecycleScope.launch {
+            layoutPreferenceDataStore.holdBackJumpsToRowEnd.collect { enabled ->
+                com.nuvio.tv.ui.screens.home.HomeRowEndJump.enabled = enabled
+            }
+        }
+
         // OLED screensaver: 1 Hz idle ticker while STARTED. collectLatest restarts the
         // loop (and the idle clock) whenever the enable/timeout settings change, and the
         // clock also restarts every time the activity returns to STARTED. The dimmer
@@ -2199,8 +2206,10 @@ private fun LegacySidebarScaffold(
                         ) {
                             if (!longPressBackHeld.value) {
                                 longPressBackHeld.value = true
-                                pendingSidebarFocusRequest = true
-                                drawerState.setValue(DrawerValue.Open)
+                                if (!com.nuvio.tv.ui.screens.home.HomeRowEndJump.request()) {
+                                    pendingSidebarFocusRequest = true
+                                    drawerState.setValue(DrawerValue.Open)
+                                }
                             }
                             return@onPreviewKeyEvent true
                         }
@@ -2664,9 +2673,11 @@ private fun ModernSidebarScaffold(
                         ) {
                             if (!longPressBackHeld.value) {
                                 longPressBackHeld.value = true
-                                isSidebarExpanded = true
-                                sidebarCollapsePending = false
-                                pendingSidebarFocusRequest = true
+                                if (!com.nuvio.tv.ui.screens.home.HomeRowEndJump.request()) {
+                                    isSidebarExpanded = true
+                                    sidebarCollapsePending = false
+                                    pendingSidebarFocusRequest = true
+                                }
                             }
                             return@onPreviewKeyEvent true
                         }

@@ -103,6 +103,12 @@ class CalendarWatchedIndex(
         return ids.aliases().any { "$it|$season|$episode" in keys }
     }
 
+    /** Fork: whether any episode of the show is in the watch history. */
+    fun hasWatchedAny(ids: CalendarIds): Boolean {
+        val prefixes = ids.aliases().map { "$it|" }
+        return keys.any { key -> prefixes.any(key::startsWith) }
+    }
+
     fun isWatched(title: CalendarTitleRecord, entry: CalendarEntry): Boolean {
         if (entry.kind != CalendarEntryKind.EPISODE) return false
         val aliases = title.ids.aliases()

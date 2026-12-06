@@ -367,6 +367,32 @@ fun ModernHomeContent(
         }
     }
 
+    // Fork: holding Back can jump the focused row to its last card (Settings > Sidebar & Navigation).
+    val rowEndJumpAvailable = remember {
+        derivedStateOf { contentHasFocus.value && !fullscreenTrailerPlaying.value && activeRowKey.value != null }
+    }
+    LaunchedEffect(Unit) {
+        snapshotFlow { rowEndJumpAvailable.value }.collect { HomeRowEndJump.available.value = it }
+    }
+    DisposableEffect(Unit) {
+        onDispose { HomeRowEndJump.available.value = false }
+    }
+    val rowEndJumps = HomeRowEndJump.requests.intValue
+    val seenRowEndJumps = remember { mutableIntStateOf(rowEndJumps) }
+    LaunchedEffect(rowEndJumps) {
+        if (rowEndJumps == seenRowEndJumps.intValue) return@LaunchedEffect
+        seenRowEndJumps.intValue = rowEndJumps
+        val rowKey = activeRowKey.value ?: return@LaunchedEffect
+        val listState = rowListStates[rowKey] ?: return@LaunchedEffect
+        val last = listState.layoutInfo.totalItemsCount - 1
+        if (last <= 0) return@LaunchedEffect
+        focusedItemByRow[rowKey] = last
+        pendingRowFocusKey.value = rowKey
+        pendingRowFocusIndex.value = last
+        pendingRowFocusNonce.intValue++
+        listState.scrollToItem(last, 0)
+    }
+
     LaunchedEffect(scrollToTopTrigger) {
         if (scrollToTopTrigger > 0) {
             verticalRowListState.scrollToItem(0, 0)

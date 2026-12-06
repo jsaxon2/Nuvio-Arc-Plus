@@ -318,6 +318,7 @@ private data class ContinueWatchingPosterInput(
     val upcomingItems: List<ContinueWatchingItem>,
     val episodesLeft: Boolean = false,
     val episodeLists: Map<String, Set<Pair<Int, Int>>> = emptyMap(),
+    val handedOver: List<ContinueWatchingItem> = emptyList(),
 )
 
 private data class ContinueWatchingPosterOverlay(
@@ -337,15 +338,26 @@ internal fun HomeViewModel.observeModernHomePresentationPipeline() {
                     enabled = state.continueWatchingEnabled,
                     pattern = state.customPosterUrlPattern,
                     screens = state.customPosterEnabledScreens,
+                    // Fork: Coming up's handed-over "New" episodes join the row.
                     continueWatchingItems = state.continueWatchingItems,
                     upcomingItems = state.shownUpcomingItems,
+                    handedOver = state.handedOverItems,
                 )
             }
             .combine(layoutPreferenceDataStore.cwEpisodesLeftEnabled) { input, episodesLeft ->
                 input.copy(episodesLeft = episodesLeft)
             }
             .combine(cwEpisodeLists) { input, lists ->
-                if (input.episodesLeft) input.copy(episodeLists = lists) else input
+                // Fork: a handed-over episode the show's own list doesn't have out yet stays off the row.
+                val handedOver = input.handedOver.filter { card ->
+                    val info = (card as? ContinueWatchingItem.NextUp)?.info ?: return@filter true
+                    lists[info.contentId]?.let { (info.season to info.episode) in it } ?: true
+                }
+                input.copy(
+                    continueWatchingItems = withHandedOver(input.continueWatchingItems, handedOver, continueWatchingSortMode),
+                    handedOver = emptyList(),
+                    episodeLists = if (input.episodesLeft) lists else emptyMap(),
+                )
             }
             .distinctUntilChanged()
             .map { input ->

@@ -17,6 +17,7 @@ import com.nuvio.tv.core.calendar.CalendarTitleRecord
 import com.nuvio.tv.core.calendar.CalendarTitleType
 import com.nuvio.tv.core.calendar.CalendarZoneProvider
 import com.nuvio.tv.core.calendar.buildCalendarComingUp
+import com.nuvio.tv.core.calendar.buildCalendarHandOver
 import com.nuvio.tv.core.calendar.calendarContentIds
 import com.nuvio.tv.core.calendar.calendarContinueWatchingKeys
 import com.nuvio.tv.core.calendar.calendarContinueWatchingTitles
@@ -84,7 +85,10 @@ data class CalendarComingUpText(
 
 fun calendarComingUpLabel(item: CalendarComingUpItem, text: CalendarComingUpText, formats: CalendarFormats): String =
     when (item.whenKind) {
-        CalendarComingUpWhen.NEW -> text.newLabel
+        // Fork: an episode out today keeps its air time rather than "New"; from the next day it is in Continue Watching.
+        CalendarComingUpWhen.NEW -> item.time?.let {
+            (if (it >= java.time.LocalTime.of(17, 0)) text.tonightAt else text.todayAt).format(formats.time(it))
+        } ?: text.today
         CalendarComingUpWhen.TONIGHT -> item.time?.let { text.tonightAt.format(formats.time(it)) } ?: text.today
         CalendarComingUpWhen.TODAY -> item.time?.let { text.todayAt.format(formats.time(it)) } ?: text.today
         CalendarComingUpWhen.TOMORROW -> text.tomorrow
@@ -298,48 +302,62 @@ class CalendarComingUpSource @Inject constructor(
         continueWatching: Flow<List<ContinueWatchingItem>>,
         upcoming: Flow<List<ContinueWatchingItem>>,
         active: Flow<Boolean>
-    ): Flow<List<ContinueWatchingItem>> =
+    ): Flow<ComingUpRows> =
         settingsStore.settings
             .map { it?.comingUpRow == true }
             .distinctUntilChanged()
             .flatMapLatest { on ->
-                if (!on) return@flatMapLatest flowOf(emptyList<ContinueWatchingItem>())
+                if (!on) return@flatMapLatest flowOf(ComingUpRows())
                 val calendar = refresher.get().also { it.start() }
                 val shownKeys = continueWatching.map { items ->
-                    calendarContinueWatchingKeys(
+                    CwShown(calendarContinueWatchingKeys(
                         items.mapNotNull { (it as? ContinueWatchingItem.NextUp)?.info?.let { info -> Triple(info.contentId, info.season, info.episode) } }
-                    ) to calendarContinueWatchingTitles(
+                    ), calendarContinueWatchingTitles(
                         items.mapNotNull { item ->
                             when (item) {
                                 is ContinueWatchingItem.InProgress -> item.progress.contentId
                                 is ContinueWatchingItem.NextUp -> item.info.contentId.takeIf { item.info.hasAired }
                             }
                         }
-                    )
+                    ), calendarContinueWatchingTitles(items.map { item ->
+                        when (item) {
+                            is ContinueWatchingItem.InProgress -> item.progress.contentId
+                            is ContinueWatchingItem.NextUp -> item.info.contentId
+                        }
+                    }))
                 }.distinctUntilChanged()
                 val minutes = active.distinctUntilChanged().flatMapLatest { if (it) minutes() else emptyFlow() }
                 val upcomingCards = upcoming.distinctUntilChanged { old, new -> upcomingCardSources(old) == upcomingCardSources(new) }
                 val withUpcoming = combine(shownKeys, upcomingCards) { shown, items -> shown to items }
                 val hiddenHere = settingsStore.settings.map { it?.comingUpHiddenKeys.orEmpty() }.distinctUntilChanged()
                 combine(calendar.state, zoneProvider.zones, withUpcoming, minutes, hiddenHere) { state, zone, (cw, upcomingItems), now, comingUpHidden ->
-                    val (shown, watchable) = cw
+                    val (shown, watchable, anyInCw) = cw
                     val ready = state.loaded && state.watched != null
-                    if (!ready && upcomingItems.isEmpty()) return@combine emptyList()
+                    if (!ready && upcomingItems.isEmpty()) return@combine ComingUpRows()
                     val hidden = settingsStore.settings.value?.hiddenTitleKeys.orEmpty()
                     val calendarTitles = if (ready) state.titles else emptyList()
                     val calendarKeys = calendarTitles.mapTo(HashSet()) { it.key }
-                    val titles = calendarTitlesShownInComingUp(calendarTitlesWithUpcoming(calendarTitles, upcomingItems, zone, hidden), comingUpHidden)
-                        .filterNot { calendarTitleInContinueWatching(watchable, it) }
+                    val shownTitles = calendarTitlesShownInComingUp(calendarTitlesWithUpcoming(calendarTitles, upcomingItems, zone, hidden), comingUpHidden)
+                    val titles = shownTitles.filterNot { calendarTitleInContinueWatching(watchable, it) }
                     val localContext = localizedContext()
                     val locale = localContext.resources.configuration.locales[0] ?: java.util.Locale.getDefault()
                     val formats = CalendarFormats.forDevice(localContext, locale)
                     val text = CalendarComingUpText.from(localContext)
-                    buildCalendarComingUp(titles, state.watched, now, zone, { title, entry ->
+                    val comingUp = buildCalendarComingUp(titles, state.watched, now, zone, { title, entry ->
                         calendarEntryInKeys(shown, title, entry)
                     }, CALENDAR_COMING_UP_MAX + upcomingItems.size)
                         .mapNotNull { calendarComingUpCard(it, text, formats, ::cachedArt, upcomingOnly = it.title.key !in calendarKeys) }
                         .distinctBy { Triple(it.info.contentId, it.info.season, it.info.episode) }
                         .distinctBy(::continueWatchingItemKey)
+                    // Fork: from the day after it comes out, a series Continue Watching lacks moves there as "New".
+                    val handedOver = if (!ready) emptyList() else
+                        buildCalendarHandOver(shownTitles.filter { it.key in calendarKeys }, state.watched, now, zone) {
+                            calendarTitleInContinueWatching(anyInCw, it)
+                        }.mapNotNull { item ->
+                            calendarComingUpCard(item, text, formats, ::cachedArt)
+                                ?.asHandedOver(fromStart = state.watched?.hasWatchedAny(item.title.ids) == false)
+                        }
+                    ComingUpRows(comingUp, handedOver)
                 }.onStart { if (calendar.state.value.watched == null) calendar.reloadWatched() }
             }
             .distinctUntilChanged()
@@ -377,6 +395,40 @@ class CalendarComingUpSource @Inject constructor(
     }
 }
 
+/** Fork: what Coming up shows, and the "New" episodes it hands to Continue Watching. */
+data class ComingUpRows(
+    val comingUp: List<ContinueWatchingItem> = emptyList(),
+    val handedOver: List<ContinueWatchingItem> = emptyList()
+)
+
+private data class CwShown(val episodeKeys: Set<String>, val watchable: Set<String>, val any: Set<String>)
+
+/** Fork: a Coming up card as a Continue Watching "New" card, dismissed by its own episode. */
+/** [fromStart]: a show never watched opens at S1 E1 rather than at the episode that just aired. */
+private fun ContinueWatchingItem.NextUp.asHandedOver(fromStart: Boolean = false): ContinueWatchingItem.NextUp = copy(
+    info = info.copy(
+        badgeLabel = null,
+        // A Continue watching card now: its chip is New or Next, not an air time.
+        comingUpKey = null,
+        isReleaseAlert = !fromStart,
+        hasAired = true,
+        season = if (fromStart) 1 else info.season,
+        episode = if (fromStart) 1 else info.episode,
+        videoId = if (fromStart) "${info.contentId}:1:1" else info.videoId,
+        episodeTitle = if (fromStart) null else info.episodeTitle,
+        episodeDescription = if (fromStart) null else info.episodeDescription,
+        thumbnail = if (fromStart) null else info.thumbnail,
+        seedSeason = if (fromStart) 1 else info.season,
+        seedEpisode = if (fromStart) 1 else info.episode,
+        // The air day, so the Last aired order can place the card.
+        released = info.releaseTimestamp?.let {
+            java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
+        } ?: info.released,
+        sortTimestamp = info.releaseTimestamp ?: info.sortTimestamp,
+        upcomingOnly = false
+    )
+)
+
 /** Starts once Continue Watching has had its first say, so the row never holds up Home. */
 @OptIn(kotlinx.coroutines.FlowPreview::class)
 internal fun HomeViewModel.observeComingUpRow() {
@@ -407,8 +459,18 @@ internal fun HomeViewModel.observeComingUpRow() {
         ).debounce(WATCH_PROGRESS_SETTLE_MS)
         launch(Dispatchers.Default) { watchProgress.collectLatest { source.reloadWatched() } }
         source.items(shown, upcoming, comingUpActive)
-            .collect { items ->
-                _uiState.update { state -> if (state.comingUpItems == items) state else state.copy(comingUpItems = items) }
+            // A handed-over card the viewer removed stays removed.
+            .combine(traktSettingsDataStore.dismissedNextUpKeys) { rows, dismissed ->
+                if (dismissed.isEmpty()) rows else rows.copy(handedOver = rows.handedOver.filterNot { item ->
+                    val info = (item as? ContinueWatchingItem.NextUp)?.info
+                    info != null && nextUpDismissKey(info.contentId, info.seedSeason, info.seedEpisode) in dismissed
+                })
+            }
+            .collect { rows ->
+                _uiState.update { state ->
+                    if (state.comingUpItems == rows.comingUp && state.handedOverItems == rows.handedOver) state
+                    else state.copy(comingUpItems = rows.comingUp, handedOverItems = rows.handedOver)
+                }
             }
     }
 }
@@ -425,3 +487,31 @@ internal fun HomeViewModel.hideFromComingUp(card: ContinueWatchingItem) {
 private const val COMING_UP_WAIT_MS = 10_000L
 private const val WATCH_PROGRESS_SETTLE_MS = 2_000L
 private const val COMING_UP_START_DELAY_MS = 1_500L
+
+/**
+ * Fork: Continue Watching with Coming up's handed-over episodes, each placed before the first card that was watched or
+ * came out longer ago than it did.
+ */
+internal fun withHandedOver(
+    items: List<ContinueWatchingItem>,
+    handedOver: List<ContinueWatchingItem>,
+    sortMode: com.nuvio.tv.domain.model.ContinueWatchingSortMode = com.nuvio.tv.domain.model.ContinueWatchingSortMode.DEFAULT
+): List<ContinueWatchingItem> {
+    if (handedOver.isEmpty()) return items
+    // The Last aired order is kept whole: the handed-over cards are sorted in with the rest.
+    if (sortMode == com.nuvio.tv.domain.model.ContinueWatchingSortMode.LAST_AIRED) {
+        return sortContinueWatchingItems(items + handedOver, sortMode)
+    }
+    val result = items.toMutableList()
+    handedOver.forEach { card ->
+        val at = (card as? ContinueWatchingItem.NextUp)?.info?.sortTimestamp ?: 0L
+        val index = result.indexOfFirst { existing ->
+            when (existing) {
+                is ContinueWatchingItem.NextUp -> existing.info.sortTimestamp < at
+                is ContinueWatchingItem.InProgress -> existing.progress.lastWatched < at
+            }
+        }
+        if (index < 0) result.add(card) else result.add(index, card)
+    }
+    return result
+}

@@ -1348,6 +1348,8 @@ internal fun ModernRowSection(
 
         val rowHasFocus = remember(rowKey) { mutableStateOf(false) }
         val focusGlide = remember { RowFocusGlide() }
+        val maximumQuality = com.nuvio.tv.ui.v2.quality.LocalVisualQuality.current.tier ==
+            com.nuvio.tv.ui.v2.quality.VisualQualityTier.MAXIMUM
         val focusGlideScope = rememberCoroutineScope()
         CompositionLocalProvider(
             LocalBringIntoViewSpec provides horizontalBringIntoViewSpec,
@@ -1424,8 +1426,9 @@ internal fun ModernRowSection(
                         row.key == MODERN_CONTINUE_WATCHING_MOVIES_ROW_KEY ||
                         row.key == MODERN_UPCOMING_ROW_KEY || row.key == MODERN_COMING_UP_ROW_KEY
                     // Straight from the card's focus callback: the ring must start gliding before the row scrolls.
-                    // Fork: pills draw their own edge, so their rows show no gliding ring.
-                    val pillRow = isContinueWatchingRow && continueWatchingCardStyle == ContinueWatchingCardStyle.PILL
+                    // Fork: below Maximum quality pills draw their own edge, so their rows show no gliding ring.
+                    val pillRow = isContinueWatchingRow && continueWatchingCardStyle == ContinueWatchingCardStyle.PILL &&
+                        !maximumQuality
                     val onFocusGained = remember(row.key, index, pillRow) {
                         if (pillRow) ({}) else ({ focusGlide.moveTo(index, rowListState, focusGlideScope) })
                     }

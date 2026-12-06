@@ -1312,6 +1312,8 @@
     <string name="layout_show_discover">Show/hide Discover</string>
     <string name="layout_show_discover_sub">Adds a Discover section for browsing.</string>
     <string name="layout_discover_location_action">Discover location</string>
+    <string name="layout_hold_back_row_end">Hold Back to jump to the end of the row</string>
+    <string name="layout_hold_back_row_end_sub">On Home, holding Back goes to the last card in the row. Off: holding Back opens the menu. A short press still goes to the first card.</string>
     <string name="layout_discover_location_dialog_title">Discover location</string>
     <string name="layout_discover_location_in_search">Show in Search</string>
     <string name="layout_discover_location_in_search_desc">Discover appears inside the Search tab.</string>

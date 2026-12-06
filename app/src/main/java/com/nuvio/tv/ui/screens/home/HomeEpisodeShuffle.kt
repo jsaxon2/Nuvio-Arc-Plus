@@ -83,6 +83,20 @@ private fun WatchProgress.toShuffleCard(meta: CwMetaSummary) = ContinueWatchingI
     lastWatched = lastWatched, sortTimestamp = lastWatched, seedSeason = season, seedEpisode = episode
 ))
 
+/**
+ * Fork: an aired episode past the furthest one watched. A shuffled show shows it as its plain Next card, with the
+ * episodes-left count, and goes back to shuffle picks once it is caught up.
+ */
+internal fun NextUpInfo.isUnseenNewEpisode(watched: Set<Pair<Int, Int>>?): Boolean =
+    hasAired && isPastFurthestWatched(season, episode, watched)
+
+internal fun isPastFurthestWatched(season: Int?, episode: Int?, watched: Set<Pair<Int, Int>>?): Boolean {
+    if (season == null || episode == null || season <= 0 || episode <= 0) return false
+    val furthest = watched?.filter { it.first in 1 until 1900 }
+        ?.maxWithOrNull(compareBy({ it.first }, { it.second })) ?: return false
+    return season > furthest.first || (season == furthest.first && episode > furthest.second)
+}
+
 internal fun applyHomeShuffle(
     state: HomeUiState,
     profile: EpisodeShuffleProfile,
@@ -107,13 +121,17 @@ internal fun applyHomeShuffle(
         when (item) {
             is ContinueWatchingItem.InProgress -> {
                 val latest = resumable[item.progress.contentId]
-                if (latest != null && latest != item) null else item.copy(shufflePlayback = latest != null)
+                if (latest != null && latest != item) null else {
+                    val p = item.progress
+                    val newEpisode = isPastFurthestWatched(p.season, p.episode, watched[p.contentId])
+                    item.copy(shufflePlayback = latest != null && !newEpisode)
+                }
             }
             is ContinueWatchingItem.NextUp -> {
                 val info = item.info
                 if (info.contentId in resumable) return@mapNotNull null
                 val settings = profile.settings(info.contentId, info.contentType)
-                if (!settings.enabled) item else {
+                if (!settings.enabled || info.isUnseenNewEpisode(watched[info.contentId])) item else {
                     val catalogue = videos(info.contentId, info.contentType) ?: return@mapNotNull null
                     val selected = shuffle.select(
                         profile.profileId, info.contentId, catalogue, settings.includeWatched,

@@ -516,6 +516,8 @@ class HomeViewModel @Inject constructor(
     internal val discoveredOlderNextUpItems = Collections.synchronizedList(mutableListOf<ContinueWatchingItem.NextUp>())
     internal val cwLastProcessedNextUpContentIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
     internal val cwProcessedOlderSeedContentIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    /** Fork: series that had a started episode on the last Continue watching pass, with the profile they belong to. */
+    internal var cwStartedSeriesIds: Pair<Int, Set<String>>? = null
     /** Running rewatch cards whose close write is still in flight. */
     internal val cwPendingRewatchCloseContentIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
@@ -1047,6 +1049,9 @@ class HomeViewModel @Inject constructor(
      * instead is what made the other cards fall back to their raw provider titles until enrichment
      * ran again. A run whose mark time alone changed is not passed here: its position did not move.
      */
+    /** Fork: a series whose started episode went away (progress reset) gets looked up again, like a changed run. */
+    internal fun invalidateCwCachesForSeries(keys: Set<String>) = invalidateCwCachesForRewatchRuns(keys)
+
     private fun invalidateCwCachesForRewatchRuns(keys: Set<String>) {
         if (keys.isEmpty()) return
         // The enriched overlays stay: they are reused for the same episode only, and the series

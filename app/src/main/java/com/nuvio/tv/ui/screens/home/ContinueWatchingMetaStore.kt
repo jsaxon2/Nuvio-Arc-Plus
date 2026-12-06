@@ -77,6 +77,7 @@ internal suspend fun HomeViewModel.ensureCwMetaStoreLoaded() {
                 entries.forEach { entry ->
                     if (!cwMetaCache.containsKey(entry.key)) {
                         cwMetaCache[entry.key] = entry.meta
+                        CwLastAiredIndex.put(entry.key, entry.meta)
                         cwMetaRefreshAtMs[entry.key] = cwStoredMetaRefreshAtMs(entry.key, entry.meta, entry.keepUntilMs, nowMs)
                         cwMetaKeepUntilMs[entry.key] = entry.keepUntilMs
                         added++

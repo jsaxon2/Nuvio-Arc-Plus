@@ -140,6 +140,7 @@ class LayoutPreferenceDataStore @Inject constructor(
     private val nextUpFromFurthestEpisodeKey = booleanPreferencesKey("next_up_from_furthest_episode")
     private val blurContinueWatchingNextUpKey = booleanPreferencesKey("blur_continue_watching_next_up")
     private val cwEpisodesLeftEnabledKey = booleanPreferencesKey("cw_episodes_left_enabled")
+    private val holdBackJumpsToRowEndKey = booleanPreferencesKey("hold_back_jumps_to_row_end")
     private val continueWatchingSortModeKey = stringPreferencesKey("continue_watching_sort_mode")
     private val continueWatchingClickActionKey = stringPreferencesKey("continue_watching_click_action")
     private val detailPageTrailerButtonEnabledKey = booleanPreferencesKey("detail_page_trailer_button_enabled")
@@ -459,6 +460,11 @@ class LayoutPreferenceDataStore @Inject constructor(
 
     val cwEpisodesLeftEnabled: Flow<Boolean> = profileFlow { prefs ->
         prefs[cwEpisodesLeftEnabledKey] ?: false
+    }
+
+    /** Fork: holding Back on a Home row jumps to the row's last card instead of opening the sidebar. */
+    val holdBackJumpsToRowEnd: Flow<Boolean> = profileFlow { prefs ->
+        prefs[holdBackJumpsToRowEndKey] ?: false
     }
 
     val continueWatchingSortMode: Flow<ContinueWatchingSortMode> = profileFlow { prefs ->
@@ -971,6 +977,12 @@ class LayoutPreferenceDataStore @Inject constructor(
     suspend fun setBlurContinueWatchingNextUp(enabled: Boolean) {
         store().edit { prefs ->
             prefs[blurContinueWatchingNextUpKey] = enabled
+        }
+    }
+
+    suspend fun setHoldBackJumpsToRowEnd(enabled: Boolean) {
+        store().edit { prefs ->
+            prefs[holdBackJumpsToRowEndKey] = enabled
         }
     }
 
