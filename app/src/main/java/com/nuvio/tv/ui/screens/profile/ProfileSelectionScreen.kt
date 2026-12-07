@@ -363,6 +363,18 @@ fun ProfileSelectionScreen(
             rowScrolling = { pickerRowScrolling.value }
         )
 
+        // Fork: the logo takes the colours of the profile in focus, not of the profile used last.
+        val themeProfileIds = profiles.map { it.id }
+        val profileThemes = produceState(
+            emptyMap<Int, Pair<com.nuvio.tv.domain.model.AppTheme, com.nuvio.tv.domain.model.CustomThemeColors>>(),
+            themeProfileIds
+        ) { value = viewModel.themesFor(themeProfileIds) }.value
+        val focusedTheme = profileThemes[focusedProfileId ?: activeProfileId]
+        val activeArcPalette = NuvioTheme.arcPalette
+        val focusedArcPalette = remember(focusedTheme, activeArcPalette) {
+            focusedTheme?.let { (theme, colors) -> com.nuvio.tv.ui.brand.ArcPalette.forTheme(theme, colors) } ?: activeArcPalette
+        }
+
         val mainContentInteractive = !showCreateProfile && profileToEdit == null && longPressedProfile == null &&
             profileToDelete == null && settingsCopyTarget == null
         val slideRtl = isRtlLayout()
@@ -392,6 +404,7 @@ fun ProfileSelectionScreen(
             label = "profilePinTransition"
         ) { activePinOverlay ->
             if (activePinOverlay == null) {
+                androidx.compose.runtime.CompositionLocalProvider(com.nuvio.tv.ui.theme.LocalArcPalette provides focusedArcPalette) {
                 ProfileSelectionMainContent(
                     screenTitle = screenTitle,
                     screenSubtitle = screenSubtitle,
@@ -446,6 +459,7 @@ fun ProfileSelectionScreen(
                     rowScrolling = pickerRowScrolling.takeIf { pickerEffectsOn },
                     hatThemes = pickerHatThemes
                 )
+                }
             } else {
                 ProfilePinOverlay(
                     state = activePinOverlay,

@@ -49,6 +49,9 @@ tube. Unit tests are included where the logic is testable; the commit messages e
   WeTrakr, Trakt or Simkl) and media servers can be picked, not only add-ons. If the chosen catalogs give no
   pictures (a stale hero pick, a list that needs a sign-in), it shows your Home rows instead of a black screen.
 
+- **The profile picker's logo follows the profile in focus**: the Arc+ logo takes the theme colours of the
+  highlighted profile instead of staying in the colours of the profile used last.
+
 ## Details page
 
 - **TMDB reviews** as an alternative to Trakt reviews (setting), with the TMDB logo in the review popup.

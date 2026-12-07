@@ -59,6 +59,14 @@ class ThemeDataStore @Inject constructor(
         }
     }
 
+    /** Fork: [profileId]'s theme, for the profile picker's logo. */
+    suspend fun themeSelectionFor(profileId: Int): ThemeSelection = profileData(profileId).first().let { prefs ->
+        ThemeSelection(
+            theme = prefs[themeKey]?.let { name -> AppTheme.entries.firstOrNull { it.name == name } },
+            customColors = CustomThemeColors.decode(prefs[customThemeColorsKey])
+        )
+    }
+
     val selectedFont: Flow<AppFont> = profileManager.activeProfileId.flatMapLatest { pid ->
         profileData(pid).map { prefs ->
             val fontName = prefs[fontKey] ?: AppFont.INTER.name

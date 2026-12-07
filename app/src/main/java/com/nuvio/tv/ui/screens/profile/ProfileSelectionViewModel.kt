@@ -52,13 +52,31 @@ class ProfileSelectionViewModel @Inject constructor(
     private val profileSettingsSyncService: ProfileSettingsSyncService,
     private val avatarRepository: AvatarRepository,
     private val profileBackgroundRepository: ProfileBackgroundRepository,
-    memberAccessRepository: MemberAccessRepository,
+    private val memberAccessRepository: MemberAccessRepository,
     private val profileLockStateDataStore: ProfileLockStateDataStore,
     private val localAvatars: LocalProfileAvatars,
     private val ratingLimits: com.nuvio.tv.core.ratinglimit.RatingLimitGate,
     private val pinAskStore: com.nuvio.tv.core.profile.PinAskStore,
-    private val atmosphereDataStore: com.nuvio.tv.data.local.AtmosphereDataStore
+    private val atmosphereDataStore: com.nuvio.tv.data.local.AtmosphereDataStore,
+    private val themeDataStore: com.nuvio.tv.data.local.ThemeDataStore
 ) : ViewModel() {
+    /** Fork: each profile's theme, as Home would show it, so the logo takes the colours of the profile in focus. */
+    suspend fun themesFor(profileIds: List<Int>): Map<Int, Pair<com.nuvio.tv.domain.model.AppTheme, com.nuvio.tv.domain.model.CustomThemeColors>> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val access = memberAccessRepository.access.value
+            profileIds.mapNotNull { id ->
+                val selection = try {
+                    themeDataStore.themeSelectionFor(id)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    return@mapNotNull null
+                }
+                id to (com.nuvio.tv.domain.model.resolveAppTheme(selection.theme, access.entitlements) to
+                    com.nuvio.tv.domain.model.resolveCustomThemeColors(selection.customColors, access.tier))
+            }.toMap()
+        }
+
     val pinAsks: StateFlow<Map<Int, com.nuvio.tv.core.profile.PinAsk>> get() = pinAskStore.asks
 
     fun setPinAsk(profileId: Int, ask: com.nuvio.tv.core.profile.PinAsk) = pinAskStore.set(profileId, ask)
