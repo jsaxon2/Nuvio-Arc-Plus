@@ -349,6 +349,10 @@ class PlaybackSettingsViewModel @Inject constructor(
         playerSettingsDataStore.setResolutionMatchingEnabled(enabled)
     }
 
+    suspend fun setAfrMoviesOnly(enabled: Boolean) {
+        playerSettingsDataStore.setAfrMoviesOnly(enabled)
+    }
+
     suspend fun setAfrSettleDelaySeconds(seconds: Int) {
         playerSettingsDataStore.setAfrSettleDelaySeconds(seconds)
     }

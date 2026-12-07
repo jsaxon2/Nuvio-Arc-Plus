@@ -408,6 +408,8 @@ data class PlayerSettings(
     // Display settings
     val frameRateMatchingMode: FrameRateMatchingMode = FrameRateMatchingMode.OFF,
     val resolutionMatchingEnabled: Boolean = false,
+    /** Fork: frame rate and resolution matching for films only; episodes play at the TV's current mode. */
+    val afrMoviesOnly: Boolean = false,
     /** Extra wait after a refresh rate change, in seconds; 0 = Auto (two seconds, then until HDMI audio is back). */
     val afrSettleDelaySeconds: Int = 0,
     /** Let a TV with QMS change rate without a mode change; off = always a real mode change. */
@@ -943,6 +945,7 @@ class PlayerSettingsDataStore @Inject constructor(
     private val frameRateMatchingKey = booleanPreferencesKey("frame_rate_matching")
     private val frameRateMatchingModeKey = stringPreferencesKey("frame_rate_matching_mode")
     private val resolutionMatchingEnabledKey = booleanPreferencesKey("resolution_matching_enabled")
+    private val afrMoviesOnlyKey = booleanPreferencesKey("afr_movies_only")
     private val afrSettleDelaySecondsKey = intPreferencesKey("afr_settle_delay_seconds")
     private val afrAllowSeamlessSwitchKey = booleanPreferencesKey("afr_allow_seamless_switch")
     private val afrAllowLowRatesKey = booleanPreferencesKey("afr_allow_25_30_hz")
@@ -1481,6 +1484,7 @@ class PlayerSettingsDataStore @Inject constructor(
                     runCatching { FrameRateMatchingMode.valueOf(it) }.getOrNull()
                 } ?: if (prefs.typed(frameRateMatchingKey) == true) FrameRateMatchingMode.START_STOP else FrameRateMatchingMode.OFF,
                 resolutionMatchingEnabled = prefs.typed(resolutionMatchingEnabledKey) ?: false,
+                afrMoviesOnly = prefs.typed(afrMoviesOnlyKey) ?: false,
                 afrSettleDelaySeconds = (prefs.typed(afrSettleDelaySecondsKey) ?: 0).coerceIn(0, AFR_SETTLE_DELAY_MAX_SECONDS),
                 afrAllowSeamlessSwitch = prefs.typed(afrAllowSeamlessSwitchKey) ?: false,
                 afrAllowLowRates = prefs.typed(afrAllowLowRatesKey) ?: false,
@@ -2130,6 +2134,11 @@ class PlayerSettingsDataStore @Inject constructor(
     }
 
     suspend fun setResolutionMatchingEnabled(enabled: Boolean) = setResolutionMatchingEnabled(enabled, profileManager.activeProfileId.value)
+
+    /** Fork: see [PlayerSettings.afrMoviesOnly]. */
+    suspend fun setAfrMoviesOnly(enabled: Boolean) {
+        store().edit { prefs -> prefs[afrMoviesOnlyKey] = enabled }
+    }
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     internal suspend fun setResolutionMatchingEnabled(enabled: Boolean, profileId: Int) {

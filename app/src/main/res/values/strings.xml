@@ -948,6 +948,8 @@
     <string name="playback_afr_settle_delay_auto">Auto</string>
     <string name="playback_afr_settle_delay_auto_sub">Two seconds, then until the TV\'s sound link is back</string>
     <string name="playback_afr_settle_delay_seconds">%1$d s</string>
+    <string name="playback_afr_movies_only">Movies only</string>
+    <string name="playback_afr_movies_only_sub">Match frame rate and resolution for movies only. TV episodes play at the TV\'s current mode, with no wait for the switch.</string>
     <string name="playback_afr_allow_low_rates">Allow 25 and 30 Hz</string>
     <string name="playback_afr_allow_low_rates_sub">Plays 25 and 30 fps video at 25 and 30 Hz instead of 50 and 60 Hz, if your TV offers them.</string>
     <string name="playback_afr_capability_unsupported_title">Some settings may not work</string>

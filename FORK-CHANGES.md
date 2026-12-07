@@ -62,6 +62,9 @@ tube. Unit tests are included where the logic is testable; the commit messages e
 
 ## Player
 
+- **Frame rate matching for movies only** (Playback > Video > Auto frame rate & resolution > Movies only): with
+  Frame Rate Matching on, movies switch the TV's frame rate and resolution as before, while episodes play at the
+  TV's current mode with no wait for the switch. Pairs best with On start/stop.
 - **OSD media line**: a pill at the top left with resolution, HDR and audio (codec, Atmos, channels and the
   route: Passthrough / PCM), using the user's Fusion badge pack. Ready the moment the OSD opens. Arc's own
   player badge row is hidden in favour of it. Setting toggle under Playback → Player interface.

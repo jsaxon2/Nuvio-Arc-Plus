@@ -105,6 +105,16 @@ internal fun PlaybackVideoSection(
         titleTrailingIconTint = NuvioTheme.colors.Warning,
         enabled = enabled
     )
+    // Fork: leave episodes at the TV's current mode, so only films wait for the switch.
+    if (settings.frameRateMatchingMode != FrameRateMatchingMode.OFF) {
+        SettingsToggleRow(
+            title = stringResource(R.string.playback_afr_movies_only),
+            subtitle = stringResource(R.string.playback_afr_movies_only_sub),
+            checked = settings.afrMoviesOnly,
+            onToggle = { onUpdate { setAfrMoviesOnly(!settings.afrMoviesOnly) } },
+            enabled = enabled
+        )
+    }
     if (settings.frameRateMatchingMode != FrameRateMatchingMode.OFF && displayCapabilities.offersSeamlessRates) {
         SettingsToggleRow(
             title = stringResource(R.string.playback_afr_seamless_switch),

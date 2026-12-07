@@ -626,7 +626,7 @@ internal fun PlayerRuntimeController.initializePlayer(
             _uiState.update {
                 it.copy(
                     internalPlayerEngine = effectiveInternalPlayerEngine,
-                    frameRateMatchingMode = playerSettings.frameRateMatchingMode,
+                    frameRateMatchingMode = effectiveFrameRateMatchingMode(playerSettings),
                     resizeMode = playerSettings.resizeMode,
                     aspectMode = deviceAspectMode,
                     tunneledSurfaceFill = tunneledSurfaceFill,
@@ -658,7 +658,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                     runAfrPreflightIfEnabled(
                         url = url,
                         headers = headers,
-                        frameRateMatchingMode = playerSettings.frameRateMatchingMode,
+                        frameRateMatchingMode = effectiveFrameRateMatchingMode(playerSettings),
                         resolutionMatchingEnabled = playerSettings.resolutionMatchingEnabled,
                         mimeType = currentStreamMimeType,
                         preflightToken = afrPreflightToken
@@ -671,7 +671,7 @@ internal fun PlayerRuntimeController.initializePlayer(
                     runAfrCachePreflightIfEnabled(
                         url = url,
                         headers = headers,
-                        frameRateMatchingMode = playerSettings.frameRateMatchingMode,
+                        frameRateMatchingMode = effectiveFrameRateMatchingMode(playerSettings),
                         resolutionMatchingEnabled = playerSettings.resolutionMatchingEnabled,
                         preflightToken = afrPreflightToken
                     )

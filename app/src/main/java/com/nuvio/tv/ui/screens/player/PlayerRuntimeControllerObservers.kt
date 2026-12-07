@@ -448,7 +448,7 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
                     nightModeLastOn = settings.nightModeLastOn,
                     osdMediaInfoEnabled = settings.osdMediaInfoEnabled,
                     internalPlayerEngine = resolvedInternalPlayerEngine,
-                    frameRateMatchingMode = settings.frameRateMatchingMode,
+                    frameRateMatchingMode = effectiveFrameRateMatchingMode(settings),
                     tunnelingEnabled = settings.effectiveTunnelingEnabled &&
                             !tunnelingBlockedByUsbAudio &&
                             resolvedInternalPlayerEngine != InternalPlayerEngine.MVP_PLAYER,
@@ -476,7 +476,7 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
             }
 
             bufferLogsEnabled = settings.enableBufferLogs
-            if (settings.frameRateMatchingMode == FrameRateMatchingMode.OFF) {
+            if (effectiveFrameRateMatchingMode(settings) == FrameRateMatchingMode.OFF) {
                 frameRateProbeJob?.cancel()
                 _uiState.update {
                     it.clearFrameRateDetection().copy(afrProbeRunning = false)
