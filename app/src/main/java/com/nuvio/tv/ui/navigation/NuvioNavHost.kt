@@ -289,14 +289,14 @@ private fun PlaybackNavHost(
                 },
                 onContinueWatchingClick = onContinueWatchingClick@{ item ->
                     if (!playbackAvailability.canStream(item)) {
-                        Toast.makeText(context, R.string.playback_unavailable_message, Toast.LENGTH_SHORT).show()
+                        com.nuvio.tv.ui.components.ArcNotice.makeText(context, R.string.playback_unavailable_message, Toast.LENGTH_SHORT).show()
                         return@onContinueWatchingClick
                     }
                     navController.navigate(createContinueWatchingRoute(item))
                 },
                 onContinueWatchingStartFromBeginning = onContinueWatchingStartFromBeginning@{ item ->
                     if (!playbackAvailability.canStream(item)) {
-                        Toast.makeText(context, R.string.playback_unavailable_message, Toast.LENGTH_SHORT).show()
+                        com.nuvio.tv.ui.components.ArcNotice.makeText(context, R.string.playback_unavailable_message, Toast.LENGTH_SHORT).show()
                         return@onContinueWatchingStartFromBeginning
                     }
                     navController.navigate(
@@ -305,7 +305,7 @@ private fun PlaybackNavHost(
                 },
                 onContinueWatchingPlayManually = onContinueWatchingPlayManually@{ item ->
                     if (!playbackAvailability.canStream(item)) {
-                        Toast.makeText(context, R.string.playback_unavailable_message, Toast.LENGTH_SHORT).show()
+                        com.nuvio.tv.ui.components.ArcNotice.makeText(context, R.string.playback_unavailable_message, Toast.LENGTH_SHORT).show()
                         return@onContinueWatchingPlayManually
                     }
                     navController.navigate(
@@ -1242,6 +1242,12 @@ private fun PlaybackNavHost(
                         playOnLoad = false
                     )
                 },
+                onOpenVideoSettings = {
+                    navController.navigate(Screen.VideoSettings.route) {
+                        popUpTo(Screen.Player.route) { inclusive = true }
+                        launchSingleTop = true
+                    }
+                },
                 onPlaybackErrorBack = {
                     val returnedToStream = popBackToStream()
                     if (!returnedToStream) {
@@ -1291,6 +1297,16 @@ private fun PlaybackNavHost(
                 onOpenTitle = { itemId, itemType ->
                     navController.navigate(Screen.Detail.createRoute(itemId = itemId, itemType = itemType))
                 },
+                onBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(
+            route = Screen.AiKeys.route,
+            arguments = listOf(navArgument("keysOnly") { type = NavType.BoolType; defaultValue = true })
+        ) {
+            com.nuvio.tv.ui.screens.scout.ask.AskScreen(
+                onOpenTitle = { _, _ -> },
                 onBack = { navController.popBackStack() }
             )
         }
@@ -1497,6 +1513,13 @@ private fun PlaybackNavHost(
         composable(Screen.PlaybackSettings.route) {
             PlaybackSettingsScreen(
                 onBackPress = { navController.popBackStack() }
+            )
+        }
+
+        composable(Screen.VideoSettings.route) {
+            PlaybackSettingsScreen(
+                onBackPress = { navController.popBackStack() },
+                showResolutionMatching = true
             )
         }
 

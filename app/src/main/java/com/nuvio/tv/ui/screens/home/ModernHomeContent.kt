@@ -912,8 +912,10 @@ fun ModernHomeContent(
                 }
             }
 
+            val atmosphereTrying = rememberUpdatedState(com.nuvio.tv.ui.v2.atmosphere.LocalAtmosphereTrying.current)
             val heroTrailerUrlsState = remember(trailerPreviewUrls, trailerPreviewAudioUrls) {
                 derivedStateOf {
+                    if (atmosphereTrying.value) return@derivedStateOf null to null
                     val expandedFocusedSelection = expandedFocusedSelectionState.value
                     val itemId = (expandedFocusedSelection?.payload as? ModernPayload.Catalog)?.itemId
                     val url = itemId?.let { trailerPreviewUrls[it] }
@@ -966,6 +968,7 @@ fun ModernHomeContent(
             ) {
                 derivedStateOf {
                     profileEntry?.pending != true &&
+                        !atmosphereTrying.value &&
                         isScrollStoppedState.value &&
                         !isSidebarExpanded.value &&
                         !isRapidHorizontalNav.value &&

@@ -162,6 +162,7 @@ data class SubtitleStyleSettings(
     val preferAddonSubtitles: Boolean = false,
     val showOnlyPreferredLanguages: Boolean = false,
     val stripSdh: Boolean = false,
+    val preferSdhSubtitles: Boolean = false,
     val size: Int = 100, // Percentage (50-200)
     val verticalOffset: Int = 5, // Percentage from bottom (-20 to 50)
     val bold: Boolean = false,
@@ -185,6 +186,10 @@ data class SubtitleStyleSettings(
     val hdrBrightness: Int = HDR_BRIGHTNESS_DEFAULT, // 0-100, see hdrBrightnessFactor
     val hdrDimPlayerControls: Boolean = false
 ) {
+    /** What the players use: Prefer SDH sets Strip SDH aside without changing its saved value. */
+    val effectiveStripSdh: Boolean
+        get() = stripSdh && !preferSdhSubtitles
+
     val effectiveEdgeStyle: SubtitleEdgeStyle
         get() = edgeStyle ?: if (outlineEnabled) SubtitleEdgeStyle.OUTLINE else SubtitleEdgeStyle.NONE
 
@@ -378,6 +383,7 @@ data class PlayerSettings(
     val dimHdrOverlays: Boolean = false,
     val osdClockEnabled: Boolean = true,
     val controlsHideSeconds: Int = PlayerControlsHide.DEFAULT_SECONDS,
+    val statsPanelCorner: StatsPanelCorner = StatsPanelCorner.DEFAULT,
     val skipBarEnabled: Boolean = true,
     /** Fork: resolution / HDR / audio line top-left in the player OSD. */
     val osdMediaInfoEnabled: Boolean = true,
@@ -394,7 +400,7 @@ data class PlayerSettings(
     val dvOutputBoxHdr10: Boolean = false,
     // Experimental libdovi conversion-mode override. -1 = auto (use the
     // profile-driven auto-pick); 0..4 = force that exact libdovi mode
-    // (0 copy, 1 MEL, 2 8.1 no-op, 3 8.4 static, 4 8.1 preserve-mapping).
+    // (0 no change, 1 MEL, 2 and 3 8.1, 4 static 8.4).
     // Only honored when dv7HandlingMode is OFF or DV81_LIBDOVI.
     val dv7LibdoviModeOverride: Int = -1,
     val stripHdr10PlusSei: Boolean = false,
@@ -410,6 +416,8 @@ data class PlayerSettings(
     val resolutionMatchingEnabled: Boolean = false,
     /** Fork: frame rate and resolution matching for films only; episodes play at the TV's current mode. */
     val afrMoviesOnly: Boolean = false,
+    /** With resolution matching off: another size of the same shape when this size has no clean rate. */
+    val afrAllowOtherSizes: Boolean = false,
     /** Extra wait after a refresh rate change, in seconds; 0 = Auto (two seconds, then until HDMI audio is back). */
     val afrSettleDelaySeconds: Int = 0,
     /** Let a TV with QMS change rate without a mode change; off = always a real mode change. */
@@ -800,6 +808,45 @@ internal fun tunnelStallsExpired(
     return kotlin.math.abs(nowMs - savedAtMs) > TUNNEL_STALL_MAX_AGE_MS
 }
 
+internal const val IEC_PLAIN_WRITER_ROUTES_KEPT = 8
+
+/** One saved plain-writer output: when, on which app build and firmware, and the route key last. */
+internal fun iecPlainWriterEntry(routeKey: String, fingerprint: String, savedAtMs: Long, appVersion: Int): String =
+    "$savedAtMs;$appVersion;$fingerprint;$routeKey"
+
+internal fun iecPlainWriterRouteOf(entry: String): String? = entry.split(';', limit = 4).getOrNull(3)
+
+/** Entries still valid: same firmware, and within the tunnel memo's rules (14 days, same app build). */
+internal fun liveIecPlainWriterEntries(
+    entries: Set<String>,
+    fingerprint: String,
+    nowMs: Long,
+    appVersion: Int,
+): Set<String> = entries.filterTo(LinkedHashSet()) { entry ->
+    val parts = entry.split(';', limit = 4)
+    parts.size == 4 && parts[3].isNotEmpty() && parts[2] == fingerprint && !tunnelStallsExpired(
+        savedAtMs = parts[0].toLongOrNull(),
+        savedAppVersion = parts[1].toIntOrNull(),
+        nowMs = nowMs,
+        currentAppVersion = appVersion,
+    )
+}
+
+/** Saves [routeKey] as needing the plain writer, replacing its old entry and keeping the newest few. */
+internal fun withIecPlainWriterRoute(
+    entries: Set<String>,
+    routeKey: String,
+    fingerprint: String,
+    nowMs: Long,
+    appVersion: Int,
+): Set<String> {
+    val kept = liveIecPlainWriterEntries(entries, fingerprint, nowMs, appVersion)
+        .filter { iecPlainWriterRouteOf(it) != routeKey }
+        .sortedBy { it.substringBefore(';').toLongOrNull() ?: 0L }
+        .takeLast(IEC_PLAIN_WRITER_ROUTES_KEPT - 1)
+    return LinkedHashSet(kept + iecPlainWriterEntry(routeKey, fingerprint, nowMs, appVersion))
+}
+
 /**
  * Surround mode as stored. An install that never chose a mode but has a format switch
  * off, or transcodes denied formats, reads as MANUAL so those choices keep applying.
@@ -894,12 +941,14 @@ class PlayerSettingsDataStore @Inject constructor(
     private val audioRejectionsSeenKey = stringSetPreferencesKey("audio_rejections_seen")
     private val audioRejectionsConfirmedKey = stringSetPreferencesKey("audio_rejections_confirmed")
     private val audioRefusalEvidenceKey = stringSetPreferencesKey("audio_refusal_evidence")
+    private val iecPlainWriterRoutesKey = stringSetPreferencesKey("iec_plain_writer_routes")
     private val tunnelDeadAudioClassesKey = stringSetPreferencesKey("tunnel_dead_audio_classes")
     private val tunnelDeadAudioSignatureKey = stringPreferencesKey("tunnel_dead_audio_signature")
     private val tunnelDeadAudioSavedAtKey = longPreferencesKey("tunnel_dead_audio_saved_at_ms")
     private val tunnelDeadAudioAppVersionKey = intPreferencesKey("tunnel_dead_audio_app_version")
     internal var tunnelStallClock: () -> Long = System::currentTimeMillis
     internal var tunnelStallAppVersion: () -> Int = { BuildConfig.VERSION_CODE }
+    internal var iecPlainWriterFingerprint: () -> String = { android.os.Build.FINGERPRINT.orEmpty() }
     private val skipSilenceKey = booleanPreferencesKey("skip_silence")
     private val audioAmplificationDbKey = intPreferencesKey("audio_amplification_db")
     private val centerMixLevelDbKey = intPreferencesKey("center_mix_level_db")
@@ -918,6 +967,7 @@ class PlayerSettingsDataStore @Inject constructor(
     private val pauseOverlayEnabledKey = booleanPreferencesKey("pause_overlay_enabled")
     private val osdClockEnabledKey = booleanPreferencesKey("osd_clock_enabled")
     private val controlsHideSecondsKey = intPreferencesKey("player_controls_hide_seconds")
+    private val statsPanelCornerKey = stringPreferencesKey("player_stats_panel_corner")
     private val skipBarEnabledKey = booleanPreferencesKey("player_skip_bar_enabled")
     private val osdMediaInfoEnabledKey = booleanPreferencesKey("osd_media_info_enabled")
     private val skipIntroEnabledKey = booleanPreferencesKey("skip_intro_enabled")
@@ -946,6 +996,7 @@ class PlayerSettingsDataStore @Inject constructor(
     private val frameRateMatchingModeKey = stringPreferencesKey("frame_rate_matching_mode")
     private val resolutionMatchingEnabledKey = booleanPreferencesKey("resolution_matching_enabled")
     private val afrMoviesOnlyKey = booleanPreferencesKey("afr_movies_only")
+    private val afrAllowOtherSizesKey = booleanPreferencesKey("afr_allow_other_sizes")
     private val afrSettleDelaySecondsKey = intPreferencesKey("afr_settle_delay_seconds")
     private val afrAllowSeamlessSwitchKey = booleanPreferencesKey("afr_allow_seamless_switch")
     private val afrAllowLowRatesKey = booleanPreferencesKey("afr_allow_25_30_hz")
@@ -1016,6 +1067,7 @@ class PlayerSettingsDataStore @Inject constructor(
     private val subtitleShowOnlyPreferredLanguagesKey = booleanPreferencesKey("subtitle_show_only_preferred_languages")
     private val subtitlePreferAddonKey = booleanPreferencesKey("subtitle_prefer_addon")
     private val subtitleStripSdhKey = booleanPreferencesKey("subtitle_strip_sdh")
+    private val subtitlePreferSdhKey = booleanPreferencesKey("subtitle_prefer_sdh")
     private val subtitleSizeKey = intPreferencesKey("subtitle_size")
     private val subtitleBitmapSizeKey = intPreferencesKey("subtitle_bitmap_size")
     private val subtitleAssSizeKey = intPreferencesKey("subtitle_ass_size")
@@ -1452,6 +1504,7 @@ class PlayerSettingsDataStore @Inject constructor(
                 dimHdrOverlays = prefs.typed(dimHdrOverlaysKey) ?: false,
                 osdClockEnabled = prefs.typed(osdClockEnabledKey) ?: true,
                 controlsHideSeconds = PlayerControlsHide.sanitize(prefs.typed(controlsHideSecondsKey)),
+                statsPanelCorner = StatsPanelCorner.fromKey(prefs.typed(statsPanelCornerKey)),
                 skipBarEnabled = prefs.typed(skipBarEnabledKey) ?: true,
                 osdMediaInfoEnabled = prefs.typed(osdMediaInfoEnabledKey) ?: true,
                 skipIntroEnabled = prefs.typed(skipIntroEnabledKey) ?: true,
@@ -1485,6 +1538,7 @@ class PlayerSettingsDataStore @Inject constructor(
                 } ?: if (prefs.typed(frameRateMatchingKey) == true) FrameRateMatchingMode.START_STOP else FrameRateMatchingMode.OFF,
                 resolutionMatchingEnabled = prefs.typed(resolutionMatchingEnabledKey) ?: false,
                 afrMoviesOnly = prefs.typed(afrMoviesOnlyKey) ?: false,
+                afrAllowOtherSizes = prefs.typed(afrAllowOtherSizesKey) ?: false,
                 afrSettleDelaySeconds = (prefs.typed(afrSettleDelaySecondsKey) ?: 0).coerceIn(0, AFR_SETTLE_DELAY_MAX_SECONDS),
                 afrAllowSeamlessSwitch = prefs.typed(afrAllowSeamlessSwitchKey) ?: false,
                 afrAllowLowRates = prefs.typed(afrAllowLowRatesKey) ?: false,
@@ -1626,6 +1680,7 @@ class PlayerSettingsDataStore @Inject constructor(
                         preferAddonSubtitles = prefs.typed(subtitlePreferAddonKey) ?: false,
                         showOnlyPreferredLanguages = prefs.typed(subtitleShowOnlyPreferredLanguagesKey) ?: false,
                         stripSdh = prefs.typed(subtitleStripSdhKey) ?: false,
+                        preferSdhSubtitles = prefs.typed(subtitlePreferSdhKey) ?: false,
                         size = prefs.typed(subtitleSizeKey) ?: SubtitleStyleSettings().size,
                         bitmapSize = (prefs.typed(subtitleBitmapSizeKey) ?: 100).coerceIn(50, 200),
                         assSize = (prefs.typed(subtitleAssSizeKey) ?: 100).coerceIn(50, 200),
@@ -1909,6 +1964,46 @@ class PlayerSettingsDataStore @Inject constructor(
         }
     }
 
+    /** Outputs on which IEC TrueHD had to be written without the keep-alive, still valid on this build. */
+    suspend fun iecPlainWriterRoutes(): Set<String> =
+        liveIecPlainWriterEntries(
+            store().data.first()[iecPlainWriterRoutesKey] ?: emptySet(),
+            iecPlainWriterFingerprint(),
+            tunnelStallClock(),
+            tunnelStallAppVersion(),
+        ).mapNotNullTo(LinkedHashSet()) { iecPlainWriterRouteOf(it) }
+
+    suspend fun rememberIecPlainWriterRoute(routeKey: String) {
+        store().edit { prefs ->
+            prefs[iecPlainWriterRoutesKey] = withIecPlainWriterRoute(
+                prefs[iecPlainWriterRoutesKey] ?: emptySet(),
+                routeKey,
+                iecPlainWriterFingerprint(),
+                tunnelStallClock(),
+                tunnelStallAppVersion(),
+            )
+        }
+    }
+
+    /** Drops saved plain-writer outputs from another firmware, another app build or older than 14 days. */
+    suspend fun expireIecPlainWriterRoutes() {
+        val saved = store().data.first()[iecPlainWriterRoutesKey] ?: return
+        val live = liveIecPlainWriterEntries(
+            saved,
+            iecPlainWriterFingerprint(),
+            tunnelStallClock(),
+            tunnelStallAppVersion(),
+        )
+        if (live == saved) return
+        store().edit { prefs ->
+            if (live.isEmpty()) prefs.remove(iecPlainWriterRoutesKey) else prefs[iecPlainWriterRoutesKey] = live
+        }
+    }
+
+    suspend fun clearIecPlainWriterRoutes() {
+        store().edit { prefs -> prefs.remove(iecPlainWriterRoutesKey) }
+    }
+
     suspend fun clearAudioRejection(entry: String) {
         store().edit { prefs ->
             val confirmed = prefs.typed(audioRejectionsConfirmedKey) ?: emptySet()
@@ -1940,6 +2035,7 @@ class PlayerSettingsDataStore @Inject constructor(
         remove(audioRejectionsSeenKey)
         remove(audioRejectionsConfirmedKey)
         remove(audioRefusalEvidenceKey)
+        remove(iecPlainWriterRoutesKey)
     }
 
     suspend fun setSkipSilence(enabled: Boolean) {
@@ -2039,6 +2135,12 @@ class PlayerSettingsDataStore @Inject constructor(
     suspend fun setControlsHideSeconds(seconds: Int) {
         store().edit { prefs ->
             prefs[controlsHideSecondsKey] = PlayerControlsHide.sanitize(seconds)
+        }
+    }
+
+    suspend fun setStatsPanelCorner(corner: StatsPanelCorner) {
+        store().edit { prefs ->
+            prefs[statsPanelCornerKey] = corner.name
         }
     }
 
@@ -2156,6 +2258,12 @@ class PlayerSettingsDataStore @Inject constructor(
     suspend fun setAfrAllowSeamlessSwitch(enabled: Boolean) {
         store().edit { prefs ->
             prefs[afrAllowSeamlessSwitchKey] = enabled
+        }
+    }
+
+    suspend fun setAfrAllowOtherSizes(enabled: Boolean) {
+        store().edit { prefs ->
+            prefs[afrAllowOtherSizesKey] = enabled
         }
     }
 
@@ -2800,6 +2908,12 @@ class PlayerSettingsDataStore @Inject constructor(
             prefs[subtitleShowOnlyPreferredLanguagesKey] = enabled &&
                 (isSubtitleLanguageChoice(prefs[subtitlePreferredLanguageKey] ?: SubtitleLanguageOption.DEVICE) ||
                     isSubtitleLanguageChoice(prefs[subtitleSecondaryLanguageKey]))
+        }
+    }
+
+    suspend fun setPreferSdhSubtitles(enabled: Boolean) {
+        store().edit { prefs ->
+            prefs[subtitlePreferSdhKey] = enabled
         }
     }
 
