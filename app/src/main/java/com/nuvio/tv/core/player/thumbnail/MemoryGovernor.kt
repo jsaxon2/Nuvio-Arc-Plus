@@ -135,6 +135,12 @@ internal object MemoryGovernor {
     /** Total RAM in MB, 0 when not known. */
     val totalMemMb: Long get() = totalMemBytes / MB
     @Volatile private var strongHardware = false
+    /**
+     * Fork: the swap allowance goes by the box's RAM, not the process: a 3 GB box running the 32-bit app (Box R) keeps
+     * its swap nearly full long after memory is freed, and with the small-box rule it made no thumbnails with 975 MB
+     * available.
+     */
+    private val swapRoomStrong: Boolean get() = strongHardware || totalMemBytes >= STRONG_BOX_TOTAL_BYTES
     @Volatile private var registered = false
 
     /** A 2 GB class box (or a 32-bit app or a small Java heap): 4K films load after the generating screen. */
@@ -245,7 +251,7 @@ internal object MemoryGovernor {
         am?.getMemoryInfo(info)
         val mem = readMeminfo()
         return pressureReason(am != null && info.lowMemory, mem?.availableMb ?: -1L, mem?.swapTotalMb ?: 0L,
-            mem?.swapFreeMb ?: 0L, if (lowRam) FLOOR_LOW_RAM_MB else FLOOR_DEFAULT_MB, strongHardware)
+            mem?.swapFreeMb ?: 0L, if (lowRam) FLOOR_LOW_RAM_MB else FLOOR_DEFAULT_MB, swapRoomStrong)
     }
 
     internal fun pressureReason(
@@ -370,7 +376,7 @@ internal object MemoryGovernor {
         val floor = decodeFloorMb(funded, lowRam)
         val availAfter = mem.availableMb - chargeMb
         if (availAfter < floor) return GovernorVerdict(false, "MemAvailable ${mem.availableMb} MB - $chargeMb < floor $floor")
-        swapVerdict(mem, funded, lowRam, strongHardware, chargeMb)?.let { return it }
+        swapVerdict(mem, funded, lowRam, swapRoomStrong, chargeMb)?.let { return it }
         return GovernorVerdict(true, "ok avail=${mem.availableMb} swapFree=${mem.swapFreeMb}${if (funded) " funded" else ""}")
     }
 
@@ -406,7 +412,7 @@ internal object MemoryGovernor {
     /** SwapFree read again just before a decode starts, after its keyframe was fetched. */
     fun swapAllows(funded: Boolean): GovernorVerdict {
         val mem = readMeminfo() ?: return GovernorVerdict(true, "meminfo unavailable")
-        return swapVerdict(mem, funded, lowRam, strongHardware) ?: GovernorVerdict(true, "ok swapFree=${mem.swapFreeMb}")
+        return swapVerdict(mem, funded, lowRam, swapRoomStrong) ?: GovernorVerdict(true, "ok swapFree=${mem.swapFreeMb}")
     }
 
     /** Below this SwapFree a smaller box closes its decoders rather than trimming them. */

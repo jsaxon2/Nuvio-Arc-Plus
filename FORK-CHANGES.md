@@ -65,6 +65,8 @@ tube. Unit tests are included where the logic is testable; the commit messages e
 
 ## Player
 
+- **Seek thumbnails on 3 GB boxes running the 32-bit app** (Box R): the swap check goes by the box's RAM, so a
+  nearly full swap no longer stops thumbnails while plenty of memory is free. Free memory still stops them.
 - **Frame rate matching for movies only** (Playback > Video > Auto frame rate & resolution > Movies only): with
   Frame Rate Matching on, movies switch the TV's frame rate and resolution as before, while episodes play at the
   TV's current mode with no wait for the switch. Pairs best with On start/stop.
