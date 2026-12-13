@@ -20,6 +20,11 @@ tube. Unit tests are included where the logic is testable; the commit messages e
 - **Continue Watching split into Series and Movies rows** (Modern layout), so a film doesn't push the next
   episode of a show out of view.
 - **Sort Continue Watching by last aired date**: shows whose newest episode aired most recently come first.
+  Each show's date is read once before sorting; a date arriving mid-sort while the row loaded could close the app.
+- **One card per show**: a series saved under both its IMDb and its TMDB id made two cards, the TMDB one often
+  from stray older episodes (S14 E6 beside the right S15 E8). The card furthest along stays.
+- **A saved next-up is only reused when it was worked out from the episode you're on**: an older series could
+  keep a stale card (a season 3 episode for a show being watched in season 1) until the cache was cleared.
 - **Recently Watched row**: the titles you watched recently, newest first, with a window setting (days).
   It follows the Watch Progress source: Nuvio Sync, Trakt (`sync/history`), Simkl, MDBList or WeTrakr.
   Cards get poster, backdrop and logo (so the hero shows), saved between launches.
@@ -65,6 +70,8 @@ tube. Unit tests are included where the logic is testable; the commit messages e
 
 ## Player
 
+- **TorBox asked again when it loses a torrent it just added**: TorBox can answer "not found" for a moment
+  right after accepting a torrent, which sent Play next to the sources screen. Up to two more tries, 1.2 s apart.
 - **Seek thumbnails on 3 GB boxes running the 32-bit app** (Box R): the swap check goes by the box's RAM, so a
   nearly full swap no longer stops thumbnails while plenty of memory is free. Free memory still stops them.
 - **Frame rate matching for movies only** (Playback > Video > Auto frame rate & resolution > Movies only): with

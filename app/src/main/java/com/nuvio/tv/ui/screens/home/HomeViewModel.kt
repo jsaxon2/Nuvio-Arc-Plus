@@ -1411,7 +1411,8 @@ class HomeViewModel @Inject constructor(
                 inProgressItems = inProgressItems,
                 nextUpItems = nextUpItems,
                 mode = sortMode,
-                nextUpFromFurthestEpisode = layoutPreferenceDataStore.nextUpFromFurthestEpisode.first()
+                nextUpFromFurthestEpisode = layoutPreferenceDataStore.nextUpFromFurthestEpisode.first(),
+                imdbForTmdb = { cwImdbForTmdb(it) }
             )
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
             if (cwHomeOwner.value != owner || profileManager.activeProfileId.value != profileId ||

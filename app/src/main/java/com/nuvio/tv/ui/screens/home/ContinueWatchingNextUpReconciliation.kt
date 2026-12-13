@@ -121,7 +121,7 @@ internal suspend fun HomeViewModel.applyConclusiveOlderNextUpResults(
             completedSeedsByContent = completedSeedsByContent,
             nextUpFromFurthestEpisode = nextUpFromFurthestEpisode
         )
-        val sorted = sortContinueWatchingItems(reconciled, sortMode)
+        val sorted = sortContinueWatchingItems(dropSameShowDuplicates(reconciled) { cwImdbForTmdb(it) }, sortMode)
         val (main, upcoming) = splitUpcomingItems(sorted, sortMode)
         val holdForRewatchClose = shouldHoldContinueWatchingDuringRewatchClose(
             currentMain = state.continueWatchingItems,

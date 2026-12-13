@@ -725,7 +725,8 @@ internal fun HomeViewModel.loadContinueWatchingPipeline() {
                                             nextUpItems = cachedNextUpItems +
                                                 awaitingNextUpItems.filterIsInstance<ContinueWatchingItem.NextUp>(),
                                             mode = continueWatchingSortMode,
-                                            nextUpFromFurthestEpisode = nextUpFromFurthestEpisode
+                                            nextUpFromFurthestEpisode = nextUpFromFurthestEpisode,
+                                            imdbForTmdb = { cwImdbForTmdb(it) }
                                         )
                                     )
                                     val (mainItems, upcomingOnly) = splitUpcomingItems(initialItems, continueWatchingSortMode)
@@ -835,7 +836,8 @@ internal fun HomeViewModel.loadContinueWatchingPipeline() {
                                                         nextUpItems = cachedPartialNextUp + retainedCached +
                                                             retainedAwaiting.filterIsInstance<ContinueWatchingItem.NextUp>(),
                                                         mode = continueWatchingSortMode,
-                                                        nextUpFromFurthestEpisode = nextUpFromFurthestEpisode
+                                                        nextUpFromFurthestEpisode = nextUpFromFurthestEpisode,
+                                                        imdbForTmdb = { cwImdbForTmdb(it) }
                                                     )
                                                 )
                                                 val (partialMain, partialUpcoming) = splitUpcomingItems(partialItems, continueWatchingSortMode)
@@ -1000,8 +1002,18 @@ internal fun HomeViewModel.loadContinueWatchingPipeline() {
                                         // validation TTL has expired — otherwise stale badge flags
                                         // (isNewSeasonRelease, isReleaseAlert) never get refreshed and
                                         // new seasons won't show the correct badge until manual cache clear.
+                                        // Fork: only an answer worked out from the current seed counts. Any
+                                        // entry for the series kept a stale next-up (a season 3 card for a
+                                        // series being watched in season 1) until the cache was cleared.
+                                        val currentSeed = nextUpSeeds
+                                            .filter { it.contentId == contentId && it.season != null && it.episode != null }
+                                            .let { choosePreferredNextUpSeed(it, nextUpFromFurthestEpisode) }
                                         synchronized(cwNextUpResolutionCache) {
-                                            cwNextUpResolutionCache.keys.none { it.startsWith("$contentId|") }
+                                            if (currentSeed != null) {
+                                                !cwNextUpResolutionCache.containsKey(buildNextUpSeedCacheKey(currentSeed, showUnairedNextUp))
+                                            } else {
+                                                cwNextUpResolutionCache.keys.none { it.startsWith("$contentId|") }
+                                            }
                                         }
                                     }.toSet()
                                     if (uncachedOlderSeedIds.isNotEmpty()) {
@@ -1299,7 +1311,8 @@ internal fun HomeViewModel.loadContinueWatchingPipeline() {
                                             } else nextUp
                                         },
                                         mode = continueWatchingSortMode,
-                                        nextUpFromFurthestEpisode = nextUpFromFurthestEpisode
+                                        nextUpFromFurthestEpisode = nextUpFromFurthestEpisode,
+                                        imdbForTmdb = { cwImdbForTmdb(it) }
                                     )
                                 )
                                 val (normalMain, normalUpcoming) = splitUpcomingItems(normalItems, continueWatchingSortMode)
@@ -1979,6 +1992,8 @@ private suspend fun HomeViewModel.enrichVisibleContinueWatchingItems(
     true
 }
 
+private class LastAiredSortKey(val item: ContinueWatchingItem, val aired: LocalDate?, val watched: Long)
+
 private val upcomingReleaseComparator = compareBy<ContinueWatchingItem, LocalDate?>(nullsLast()) { item ->
     parseEpisodeReleaseDate((item as? ContinueWatchingItem.NextUp)?.info?.released)
 }.thenBy(nullsLast()) { item ->
@@ -2009,20 +2024,23 @@ internal fun sortContinueWatchingItems(
 
         // Fork: by the series' newest aired episode, not the card's own episode; a film or a series whose episode list is
         // not known yet goes by the card's episode as before.
-        ContinueWatchingSortMode.LAST_AIRED -> items.sortedWith(
-            compareByDescending<ContinueWatchingItem> { item ->
+        // The dates are read once before sorting: the index fills in from other threads while the row loads, and a
+        // date arriving mid-sort broke the comparison ("Comparison method violates its general contract") and closed
+        // the app.
+        ContinueWatchingSortMode.LAST_AIRED -> items
+            .map { item ->
                 val (type, id, rawDate) = when (item) {
                     is ContinueWatchingItem.InProgress -> Triple(item.progress.contentType, item.progress.contentId, item.episodeReleased)
                     is ContinueWatchingItem.NextUp -> Triple(item.info.contentType, item.info.contentId, item.info.released)
                 }
-                CwLastAiredIndex.get(type, id) ?: parseEpisodeReleaseDate(rawDate)
-            }.thenByDescending { item ->
-                when (item) {
+                val watched = when (item) {
                     is ContinueWatchingItem.InProgress -> item.progress.lastWatched
                     is ContinueWatchingItem.NextUp -> item.info.sortTimestamp
                 }
+                LastAiredSortKey(item, CwLastAiredIndex.get(type, id) ?: parseEpisodeReleaseDate(rawDate), watched)
             }
-        )
+            .sortedWith(compareByDescending<LastAiredSortKey> { it.aired }.thenByDescending { it.watched })
+            .map { it.item }
 
         ContinueWatchingSortMode.STREAMING_STYLE -> {
             val (released, unreleased) = items.partition { item ->
@@ -2050,7 +2068,8 @@ internal fun mergeContinueWatchingItems(
     inProgressItems: List<ContinueWatchingItem.InProgress>,
     nextUpItems: List<ContinueWatchingItem.NextUp>,
     mode: ContinueWatchingSortMode = ContinueWatchingSortMode.DEFAULT,
-    nextUpFromFurthestEpisode: Boolean = true
+    nextUpFromFurthestEpisode: Boolean = true,
+    imdbForTmdb: (Int) -> String? = { null }
 ): List<ContinueWatchingItem> {
     val completedSeedsByContent = nextUpItems
         .mapNotNull { item ->
@@ -2095,7 +2114,7 @@ internal fun mergeContinueWatchingItems(
         contentId.isBlank() || seen.add(contentId)
     }
 
-    return sortContinueWatchingItems(deduplicated, mode)
+    return sortContinueWatchingItems(dropSameShowDuplicates(deduplicated, imdbForTmdb), mode)
 }
 
 /**
