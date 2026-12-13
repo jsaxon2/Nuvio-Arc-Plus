@@ -61,7 +61,11 @@ class TorboxDirectDebridResolver @Inject constructor(
                     bypassCache = true
                 )
                 Log.d(TAG, "resolve: getTorrent done in ${System.currentTimeMillis() - getTorrentStartMs}ms code=${torrent.code()}")
-                if (!torrent.isSuccessful) return DirectDebridResolveResult.busyOrStale(torrent.code())
+                if (!torrent.isSuccessful) {
+                    // Fork: TorBox can answer 404 for a torrent it accepted a moment ago; ask again before giving up.
+                    if (torrent.code() == 404 && retry.again()) continue
+                    return DirectDebridResolveResult.busyOrStale(torrent.code())
+                }
                 val body = torrent.body()
                 files = body?.data?.files.orEmpty()
                 // Only a plain answer without files yet is worth asking again; a refusal or a limit is not.
