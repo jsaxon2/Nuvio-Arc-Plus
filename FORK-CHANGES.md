@@ -79,6 +79,10 @@ tube. Unit tests are included where the logic is testable; the commit messages e
   4K file, and thumbnails, finding none free, gave up for the whole film. While thumbnails are being made playback
   leaves one connection for them (for a minute after each request), and a thumbnail request gets one when playback
   asked for all 8 but fewer are really open. Before playback opens its requests, its whole setting stays reserved.
+- **A film opened again keeps its buffer on the 32-bit app** (Box R): the buffer a closed player gave back keeps its
+  address range, and the next film fills it again, but each player counted that range as used, so a film opened
+  again in the same session got a 50 MB buffer (about 4 s of a 4K remux) and stalled. What the buffer gave back is
+  now remembered for the whole process.
 - **Frame rate matching for movies only** (Playback > Video > Auto frame rate & resolution > Movies only): with
   Frame Rate Matching on, movies switch the TV's frame rate and resolution as before, while episodes play at the
   TV's current mode with no wait for the switch. Pairs best with On start/stop.

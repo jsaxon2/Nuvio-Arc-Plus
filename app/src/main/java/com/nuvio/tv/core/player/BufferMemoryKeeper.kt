@@ -990,7 +990,14 @@ class AddressSpaceMemo {
         return (minOf(keptMb, stillKeptMb) * MB).coerceIn(0L, peakHeldBytes - heldBytes)
     }
 
-    private companion object {
-        const val MB = 1024L * 1024L
+    companion object {
+        private const val MB = 1024L * 1024L
+
+        /**
+         * Fork: one memo for the whole process. The buffer a film gave back when its player closed keeps its address
+         * range too, and the next film's allocator fills it again; a memo per player saw that range as used, and on
+         * a 32-bit box (Box R) a film opened again in the same session got a 50 MB buffer and stalled.
+         */
+        val forProcess = AddressSpaceMemo()
     }
 }
