@@ -75,6 +75,10 @@ tube. Unit tests are included where the logic is testable; the commit messages e
   right after accepting a torrent, which sent Play next to the sources screen. Up to two more tries, 1.2 s apart.
 - **Seek thumbnails on 3 GB boxes running the 32-bit app** (Box R): the swap check goes by the box's RAM, so a
   nearly full swap no longer stops thumbnails while plenty of memory is free. Free memory still stops them.
+- **Seek thumbnails keep a TorBox connection**: Auto speed-up could ask for all 8 of TorBox's connections on a big
+  4K file, and thumbnails, finding none free, gave up for the whole film. While thumbnails are being made playback
+  leaves one connection for them (for a minute after each request), and a thumbnail request gets one when playback
+  asked for all 8 but fewer are really open. Before playback opens its requests, its whole setting stays reserved.
 - **Frame rate matching for movies only** (Playback > Video > Auto frame rate & resolution > Movies only): with
   Frame Rate Matching on, movies switch the TV's frame rate and resolution as before, while episodes play at the
   TV's current mode with no wait for the switch. Pairs best with On start/stop.

@@ -386,7 +386,8 @@ internal object MemoryGovernor {
         val floor = decodeFloorMb(funded, lowRam)
         val availAfter = mem.availableMb - chargeMb
         if (availAfter < floor) return GovernorVerdict(false, "MemAvailable ${mem.availableMb} MB - $chargeMb < floor $floor")
-        swapVerdict(mem, funded, lowRam, swapRoomStrong, chargeMb)?.let { return it }
+        // Fork: the caller's hardware verdict, widened by the box's RAM as in [swapRoomStrong].
+        swapVerdict(mem, funded, lowRam, strongHardware || totalMemBytes >= STRONG_BOX_TOTAL_BYTES, chargeMb)?.let { return it }
         return GovernorVerdict(true, "ok avail=${mem.availableMb} swapFree=${mem.swapFreeMb}${if (funded) " funded" else ""}")
     }
 
