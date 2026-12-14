@@ -5,6 +5,7 @@ object AppFeaturePolicy {
     // Fork: hides the About screen's update rows when update checks are off (Arc+).
     val inAppUpdatesEnabled: Boolean = com.nuvio.tv.BuildConfig.UPDATE_CHECK_ENABLED
     val inAppTrailerPlaybackEnabled: Boolean = true
+    val youTubeTrailerPlaybackEnabled: Boolean = true
     val externalTrailerPlaybackEnabled: Boolean = true
     val supportNuvioEnabled: Boolean = true
     val trailerPlaybackMode: TrailerPlaybackMode = TrailerPlaybackMode.IN_APP

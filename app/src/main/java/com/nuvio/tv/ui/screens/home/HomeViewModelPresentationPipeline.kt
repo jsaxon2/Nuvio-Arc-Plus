@@ -519,7 +519,8 @@ internal fun HomeViewModel.requestTrailerPreviewPipeline(item: MetaPreview) {
         releaseInfo = item.releaseInfo,
         apiType = item.apiType,
         fallbackYtId = item.trailerYtIds.firstOrNull(),
-        fallbackImdbId = item.imdbId
+        fallbackImdbId = item.imdbId,
+        fallbackUrl = item.trailerUrls.firstOrNull()
     )
 }
 
@@ -529,14 +530,15 @@ internal fun HomeViewModel.requestTrailerPreviewPipeline(
     releaseInfo: String?,
     apiType: String,
     fallbackYtId: String? = null,
-    fallbackImdbId: String? = null
+    fallbackImdbId: String? = null,
+    fallbackUrl: String? = null
 ) {
     if (!AppFeaturePolicy.inAppTrailerPlaybackEnabled) return
     activeTrailerPreviewItemId = itemId
     if (!trailerPreviewActive) return
     if (startupGracePeriodActive || trailerIntroHold) {
         deferredTrailerPreviewRequest = {
-            requestTrailerPreviewPipeline(itemId, title, releaseInfo, apiType, fallbackYtId, fallbackImdbId)
+            requestTrailerPreviewPipeline(itemId, title, releaseInfo, apiType, fallbackYtId, fallbackImdbId, fallbackUrl)
         }
         return
     }
@@ -587,7 +589,8 @@ internal fun HomeViewModel.requestTrailerPreviewPipeline(
                 title = title,
                 year = extractYear(releaseInfo),
                 imdbId = catalogItem?.imdbId ?: fallbackImdbId,
-                ytIds = trailerPreviewYtIds(catalogItem?.trailerYtIds.orEmpty() + listOfNotNull(fallbackYtId))
+                ytIds = trailerPreviewYtIds(catalogItem?.trailerYtIds.orEmpty() + listOfNotNull(fallbackYtId)),
+                directUrls = (catalogItem?.trailerUrls.orEmpty() + listOfNotNull(fallbackUrl)).distinct()
             )
             val trailerSource = lookup.source
 
@@ -1220,6 +1223,7 @@ internal fun MetaPreview.enrichedBackground(meta: Meta): String? =
 private fun HomeViewModel.updateCatalogItemWithMeta(itemId: String, meta: Meta) {
     enrichmentMergedIds.add(itemId)
     val incomingTrailerYtIds = meta.trailerYtIds
+    val incomingTrailerUrls = meta.trailerUrls
     val seasonCount = meta.videos
         .asSequence()
         .mapNotNull { it.season }
@@ -1241,6 +1245,7 @@ private fun HomeViewModel.updateCatalogItemWithMeta(itemId: String, meta: Meta) 
         country = meta.country ?: currentItem.country,
         seasonCount = seasonCount ?: currentItem.seasonCount,
         trailerYtIds = if (incomingTrailerYtIds.isNotEmpty()) incomingTrailerYtIds else currentItem.trailerYtIds,
+        trailerUrls = if (incomingTrailerUrls.isNotEmpty()) incomingTrailerUrls else currentItem.trailerUrls,
         imdbId = currentItem.imdbId ?: meta.imdbId
     )
     val gainsImdbId = findCatalogItemById(itemId)?.let { it.imdbId == null && meta.imdbId != null } == true
@@ -1258,7 +1263,7 @@ private fun HomeViewModel.updateCatalogItemWithMeta(itemId: String, meta: Meta) 
     // Only retry if this item is currently focused — avoid prefetching trailers for adjacent items.
     // Callers run on IO; the trailer bookkeeping is only touched on the main thread.
     viewModelScope.launch(Dispatchers.Main.immediate) {
-        if ((incomingTrailerYtIds.isNotEmpty() || gainsImdbId) &&
+        if ((incomingTrailerYtIds.isNotEmpty() || incomingTrailerUrls.isNotEmpty() || gainsImdbId) &&
             !trailerPreviewUrlsState.containsKey(itemId) && activeTrailerPreviewItemId == itemId) {
             trailerPreviewNegativeCache.remove(itemId)
             trailerPreviewLoadingIds.remove(itemId)

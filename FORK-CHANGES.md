@@ -48,7 +48,8 @@ tube. Unit tests are included where the logic is testable; the commit messages e
 - **Drop show** in the Continue Watching long-press menu (shows only): marks the show Dropped on every
   connected tracker — Simkl (moves to Dropped), WeTrakr (Dropped list), Trakt (`POST users/hidden/dropped`)
   and MDBList (`POST /sync/dropped`) — then clears the card as Remove does. History, ratings and the Nuvio
-  library are left alone. A note says which trackers took it.
+  library are left alone. A note says which trackers took it. Since Arc 1.2.0-arc.6.1 (Trakt on the new sync
+  engine) the Trakt drop asks the Trakt sync to refresh, so the dropped show leaves at once.
 
 - **Ambient mode uses the same catalogs as Home**: built-in lists (your Library source's lists, such as
   WeTrakr, Trakt or Simkl) and media servers can be picked, not only add-ons. If the chosen catalogs give no

@@ -4,6 +4,8 @@ import android.content.Context
 import android.util.Log
 import com.nuvio.tv.core.catalog.BuiltInCatalogs
 import com.nuvio.tv.core.network.NetworkResult
+import com.nuvio.tv.core.ratinglimit.forActiveRatingLimit
+import com.nuvio.tv.core.ratinglimit.ratingLimitGateOrNull
 import com.nuvio.tv.core.tmdb.MetaPreviewEnricher
 import com.nuvio.tv.core.util.filterReleasedItems
 import com.nuvio.tv.data.local.LayoutPreferenceDataStore
@@ -19,13 +21,15 @@ import com.nuvio.tv.domain.repository.CatalogRepository
 import com.nuvio.tv.ui.screens.home.shouldShowOnHome
 import com.nuvio.tv.ui.util.localizedGenreLabel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.time.LocalDate
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
-import java.time.LocalDate
-import javax.inject.Inject
-import javax.inject.Singleton
+import kotlinx.coroutines.withContext
 
 private const val ITEMS_PER_CATALOG = 10
 private const val MAX_SLIDES = 30
@@ -44,8 +48,8 @@ class AmbientSlideLoader @Inject constructor(
 ) {
     suspend fun load(selectedKeys: List<String>): List<AmbientSlide> = coroutineScope {
         // Fork: built-in lists (WeTrakr and the like) count too, as they do on Home.
-        val addons = addonRepository.getInstalledAddons().first().enabledAddons() +
-            serverCatalog.addons.first() + builtInCatalogs.addons.first()
+        val addons = addonRepository.getInstalledAddons().first().enabledAddons()
+            .forActiveRatingLimit(context) + serverCatalog.addons.first() + builtInCatalogs.addons.first()
         val catalogs = addons.ambientCatalogs()
         val keys = selectedKeys.ifEmpty { layoutPreferenceDataStore.heroCatalogSelections.first() }
         val hideUnreleased = layoutPreferenceDataStore.hideUnreleasedContent.first()
@@ -72,7 +76,9 @@ class AmbientSlideLoader @Inject constructor(
         hideUnreleased: Boolean
     ): List<AmbientSlide> = coroutineScope {
         val rows = entries.map { entry -> async { fetchItems(entry, hideUnreleased) } }.awaitAll()
-        val items = rows.interleave().distinctBy { "${it.apiType}:${it.id}" }.take(MAX_SLIDES)
+        val all = rows.interleave().distinctBy { "${it.apiType}:${it.id}" }
+        // Full-screen art with no title to judge it by: on a limited profile only titles known to fit are shown.
+        val items = fittingForActiveLimit(all).take(MAX_SLIDES)
 
         val tmdbSettings = tmdbSettingsDataStore.settings.value
         val useTmdb = tmdbSettings.enabled &&
@@ -127,4 +133,26 @@ class AmbientSlideLoader @Inject constructor(
             genres = genres.take(MAX_GENRES).map { localizedGenreLabel(context, it) }
         )
     }
+
+    private suspend fun fittingForActiveLimit(items: List<MetaPreview>): List<MetaPreview> {
+        val gate = ratingLimitGateOrNull(context) ?: return items
+        val limit = withContext(Dispatchers.IO) { gate.activeLimit() } ?: return items
+        return fittingOrNone(FIT_LOOKUP_LIMIT_MS) {
+            gate.keepFitting(limit, items.take(MAX_SLIDES * 2)) { it.id to it.apiType }
+        }
+    }
+}
+
+private const val FIT_LOOKUP_LIMIT_MS = 6_000L
+
+/**
+ * The titles [lookup] finds fitting, or none when it fails or takes longer than [timeoutMs]: on a limited profile the
+ * screensaver would rather show nothing than art it could not check.
+ */
+internal suspend fun <T> fittingOrNone(timeoutMs: Long, lookup: suspend () -> List<T>): List<T> = try {
+    kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { lookup() } ?: emptyList()
+} catch (e: kotlinx.coroutines.CancellationException) {
+    throw e
+} catch (e: Exception) {
+    emptyList()
 }

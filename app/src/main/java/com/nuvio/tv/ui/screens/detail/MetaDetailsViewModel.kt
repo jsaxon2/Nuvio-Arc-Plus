@@ -14,6 +14,9 @@ import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.core.poster.withCustomPosterUrls
 import com.nuvio.tv.core.tmdb.TmdbMetadataService
 import com.nuvio.tv.data.repository.MetaCaller
+import kotlinx.coroutines.async
+import com.nuvio.tv.data.repository.hasNumberedEpisodes
+import com.nuvio.tv.data.repository.withEpisodesFrom
 import com.nuvio.tv.data.repository.TITLE_PAGE_META_CALLER
 import kotlinx.coroutines.flow.flowOn
 import com.nuvio.tv.core.tmdb.TmdbMovieCollection
@@ -226,6 +229,7 @@ class MetaDetailsViewModel @Inject constructor(
     private val secondaryContentReady = MutableStateFlow(false)
     val secondaryReady = secondaryContentReady.asStateFlow()
     private val detailsResumed = MutableStateFlow(true)
+    private var playbackStopsWhenLeft: Int? = null
     private var lastStreamPrefetchKey: String? = null
     private var streamPrefetchJob: Job? = null
 
@@ -491,6 +495,7 @@ class MetaDetailsViewModel @Inject constructor(
     private var trailerCarriedFromHome = false
     private var trailerPlaybackRetriedAtMs: Long? = null
     private var sharedTrailerRetriedYtId: String? = null
+    private var trailerUrlIsExternal = false
     private var suppressSeasonAutoSwitch = false
 
     private var isPlayButtonFocused = false
@@ -535,6 +540,7 @@ class MetaDetailsViewModel @Inject constructor(
         observeSeasonPostersEnabled()
         observeEpisodeOptionsOverlayStyle()
         observeEpisodeSynopsisUnderRow()
+        observeDetailButtonLabels()
         observeOverallRatingsVisibility()
         observeDetailImdbRatingsVisibility()
         viewModelScope.launch {
@@ -1095,6 +1101,18 @@ class MetaDetailsViewModel @Inject constructor(
         }
     }
 
+    private fun observeDetailButtonLabels() {
+        viewModelScope.launch {
+            layoutPreferenceDataStore.detailButtonLabels
+                .distinctUntilChanged()
+                .collectLatest { labels ->
+                    _uiState.update { state ->
+                        if (state.detailButtonLabels == labels) state else state.copy(detailButtonLabels = labels)
+                    }
+                }
+        }
+    }
+
     suspend fun setEpisodeShuffle(settings: com.nuvio.tv.domain.model.EpisodeShuffleSettings): Boolean {
         val meta = uiState.value.meta ?: return false
         val profileId = profileManager.activeProfileId.value
@@ -1296,7 +1314,33 @@ class MetaDetailsViewModel @Inject constructor(
                 }
 
                 if (preferredMeta != null) {
-                    applyMetaWithEnrichment(preferredMeta)
+                    val needsEpisodes = com.nuvio.tv.domain.model.isSeriesLikeType(preferredMeta.apiType, includeAnime = false) &&
+                        !preferredMeta.hasNumberedEpisodes()
+                    kotlinx.coroutines.coroutineScope {
+                        val episodeLookup = if (needsEpisodes) {
+                            async {
+                                try {
+                                    (metaRepository.getMetaFromAllAddons(type = itemType, id = metaLookupId)
+                                        .flowOn(MetaCaller(TITLE_PAGE_META_CALLER))
+                                        .first { it !is NetworkResult.Loading } as? NetworkResult.Success)
+                                        ?.data?.takeIf { it.hasNumberedEpisodes() }
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    null
+                                }
+                            }
+                        } else null
+                        applyMetaWithEnrichment(preferredMeta)
+                        episodeLookup?.await()?.let { withEpisodes ->
+                            val shown = _uiState.value.meta
+                            if (shown != null && shown.id == preferredMeta.id && !shown.hasNumberedEpisodes()) {
+                                val merged = shown.withEpisodesFrom(withEpisodes)
+                                publishMetaToUi(merged)
+                                refreshNextToWatchFromSnapshot(merged, "meta")
+                            }
+                        }
+                    }
                 } else {
                     metaRepository.getMetaFromAllAddons(type = itemType, id = metaLookupId).flowOn(MetaCaller(TITLE_PAGE_META_CALLER)).collect { result ->
                         when (result) {
@@ -2046,7 +2090,7 @@ class MetaDetailsViewModel @Inject constructor(
     private fun loadEpisodeRatingsAsync(meta: Meta) {
         episodeRatingsJob?.cancel()
 
-        val isSeries = meta.type == ContentType.SERIES || meta.type == ContentType.TV || meta.apiType in listOf("series", "tv")
+        val isSeries = meta.type == ContentType.SERIES || meta.type == ContentType.TV || isSeriesLikeType(meta.apiType)
         if (!isSeries) {
             _uiState.update {
                 it.copy(
@@ -2164,7 +2208,7 @@ class MetaDetailsViewModel @Inject constructor(
             ?: tmdbService.ensureTmdbId(itemId, itemType, fallbackImdbId = meta.imdbId)
             ?: return meta
 
-        val isSeries = meta.apiType in listOf("series", "tv")
+        val isSeries = isSeriesLikeType(meta.apiType)
         val needsEpisodes = settings.useEpisodes && isSeries
 
         // Fetch the main TMDB enrichment on the render path; episode enrichment
@@ -2283,7 +2327,8 @@ class MetaDetailsViewModel @Inject constructor(
             if (mergedTrailers.isNotEmpty()) {
                 updated = updated.copy(
                     trailers = mergedTrailers,
-                    trailerYtIds = mergedTrailers.mapNotNull { it.ytId }.distinct()
+                    trailerYtIds = mergedTrailers.mapNotNull { it.ytId }.distinct(),
+                    trailerUrls = mergedTrailers.mapNotNull { it.url }.distinct()
                 )
             }
         }
@@ -2386,7 +2431,7 @@ class MetaDetailsViewModel @Inject constructor(
         val normalized = apiType?.trim()?.lowercase().orEmpty()
         return when (normalized) {
             "movie", "film" -> ContentType.MOVIE
-            "series", "tv", "show", "tvshow" -> ContentType.SERIES
+            "series", "tv", "show", "tvshow", "anime" -> ContentType.SERIES
             else -> null
         }
     }
@@ -2514,8 +2559,7 @@ class MetaDetailsViewModel @Inject constructor(
     private fun reevaluateSeriesWatchedBadge() {
         val contentId = _effectiveContentId.value
         val meta = _uiState.value.meta ?: return
-        val isSeries = meta.apiType.equals("series", ignoreCase = true) ||
-            meta.apiType.equals("tv", ignoreCase = true)
+        val isSeries = isSeriesLikeType(meta.apiType)
         if (!isSeries) return
 
         val watchedEpisodes = _uiState.value.watchedEpisodes
@@ -2553,8 +2597,7 @@ class MetaDetailsViewModel @Inject constructor(
         val meta = _uiState.value.meta ?: return
         val progressMap = _uiState.value.episodeProgressMap
         val watchedEpisodes = _uiState.value.watchedEpisodes
-        val isSeries = meta.apiType.equals("series", ignoreCase = true) ||
-            meta.apiType.equals("tv", ignoreCase = true)
+        val isSeries = isSeriesLikeType(meta.apiType)
         // Movie resume always follows its own progress; for series, a recompute from empty progress
         // must not clobber a good nextToWatch that the applyMetaWithEnrichment refine already set.
         val fromData = !isSeries || hasNextToWatchData(progressMap, watchedEpisodes, serverStates.size)
@@ -2642,7 +2685,7 @@ class MetaDetailsViewModel @Inject constructor(
         localProgressMap: Map<Pair<Int, Int>, WatchProgress> = emptyMap(),
         localWatchedEpisodes: Set<Pair<Int, Int>> = emptySet()
     ): NextToWatch {
-        val isSeries = meta.apiType in listOf("series", "tv")
+        val isSeries = isSeriesLikeType(meta.apiType)
 
         if (!isSeries) {
             val progress = watchProgressRepository.getProgress(_effectiveContentId.value).first()
@@ -3938,13 +3981,15 @@ class MetaDetailsViewModel @Inject constructor(
                 null
             }
 
-            val source = if (AppFeaturePolicy.inAppTrailerPlaybackEnabled) {
+            val inAppSource = if (AppFeaturePolicy.inAppTrailerPlaybackEnabled) {
                 trailerService.getTrailerPlaybackSource(
                     title = meta.name,
                     year = year,
                     tmdbId = tmdbId,
                     type = meta.apiType
-                ) ?: meta.trailerYtIds
+                ) ?: meta.trailerUrls.firstOrNull()?.let { url ->
+                    com.nuvio.tv.data.trailer.TrailerPlaybackSource(videoUrl = url)
+                } ?: meta.trailerYtIds
                     .mapNotNull(::youTubeVideoIdOf)
                     .distinct()
                     .take(3)
@@ -3956,18 +4001,25 @@ class MetaDetailsViewModel @Inject constructor(
                         )
                     }
             } else {
+                null
+            }
+            val externalSource = if (inAppSource == null && !AppFeaturePolicy.youTubeTrailerPlaybackEnabled) {
                 val externalUrl = if (AppFeaturePolicy.externalTrailerPlaybackEnabled) {
                     trailerService.getExternalTrailerUrl(
                         tmdbId = tmdbId,
                         type = meta.apiType
-                    ) ?: meta.trailerYtIds.firstOrNull()?.let { ytId ->
+                    ) ?: meta.trailerUrls.firstOrNull() ?: meta.trailerYtIds.firstOrNull()?.let { ytId ->
                         "https://www.youtube.com/watch?v=$ytId"
                     }
                 } else {
                     null
                 }
                 externalUrl?.let { com.nuvio.tv.data.trailer.TrailerPlaybackSource(videoUrl = it) }
+            } else {
+                null
             }
+            trailerUrlIsExternal = inAppSource == null && externalSource != null
+            val source = inAppSource ?: externalSource
             val url = source?.videoUrl
             val audioUrl = source?.audioUrl
 
@@ -3986,7 +4038,7 @@ class MetaDetailsViewModel @Inject constructor(
                 }
             }
 
-            if (url != null && isPlayButtonFocused && AppFeaturePolicy.inAppTrailerPlaybackEnabled) {
+            if (url != null && isPlayButtonFocused && AppFeaturePolicy.inAppTrailerPlaybackEnabled && !trailerUrlIsExternal) {
                 startIdleTimer()
             }
         }
@@ -4036,7 +4088,7 @@ class MetaDetailsViewModel @Inject constructor(
 
     private fun startIdleTimer() {
         idleTimerJob?.cancel()
-        if (!AppFeaturePolicy.inAppTrailerPlaybackEnabled) return
+        if (!AppFeaturePolicy.inAppTrailerPlaybackEnabled || trailerUrlIsExternal) return
 
         val state = _uiState.value
         if (state.trailerUrl == null || state.isTrailerPlaying || state.isBackgroundTrailerPlaying) return
@@ -4084,6 +4136,7 @@ class MetaDetailsViewModel @Inject constructor(
 
     private fun handleLifecyclePause() {
         detailsResumed.value = false
+        playbackStopsWhenLeft = screensaverController.playbackStops.value
         streamPrefetchJob?.cancel()
         com.nuvio.tv.core.stream.StreamPrefetchCache.cancelPending()
         lastStreamPrefetchKey = null
@@ -4112,6 +4165,7 @@ class MetaDetailsViewModel @Inject constructor(
      */
     private fun handleLifecycleResume() {
         detailsResumed.value = true
+        if (!trackerRefreshOnReturn(playbackStopsWhenLeft, screensaverController.playbackStops.value)) return
         viewModelScope.launch {
             trackingProgressRefreshCoordinator.refreshConnected(TrackingRefreshIntent.INVALIDATED)
         }
@@ -4120,7 +4174,7 @@ class MetaDetailsViewModel @Inject constructor(
     private fun handleTrailerButtonClick() {
         val state = _uiState.value
         if (state.trailerUrl.isNullOrBlank()) return
-        if (!AppFeaturePolicy.inAppTrailerPlaybackEnabled) {
+        if (!AppFeaturePolicy.inAppTrailerPlaybackEnabled || trailerUrlIsExternal) {
             openExternalTrailer(state.trailerUrl)
             return
         }
@@ -4177,7 +4231,8 @@ class MetaDetailsViewModel @Inject constructor(
 
     private fun handleSharedTrailerSelected(trailer: MetaTrailer) {
         val ytId = trailer.ytId?.trim().orEmpty()
-        if (ytId.isBlank()) {
+        val directUrl = trailer.url?.trim()?.takeIf { ytId.isBlank() && it.isNotBlank() }
+        if (ytId.isBlank() && directUrl == null) {
             _uiState.update { state ->
                 state.copy(
                     isSharedTrailerOverlayVisible = true,
@@ -4191,8 +4246,10 @@ class MetaDetailsViewModel @Inject constructor(
             return
         }
 
-        if (!AppFeaturePolicy.inAppTrailerPlaybackEnabled && AppFeaturePolicy.externalTrailerPlaybackEnabled) {
-            openExternalTrailer("https://www.youtube.com/watch?v=$ytId")
+        val playsInApp = AppFeaturePolicy.inAppTrailerPlaybackEnabled &&
+            (directUrl != null || AppFeaturePolicy.youTubeTrailerPlaybackEnabled)
+        if (!playsInApp && AppFeaturePolicy.externalTrailerPlaybackEnabled) {
+            openExternalTrailer(directUrl ?: "https://www.youtube.com/watch?v=$ytId")
             return
         }
 
@@ -4204,6 +4261,20 @@ class MetaDetailsViewModel @Inject constructor(
                 showControls = false,
                 hideLogo = false
             )
+        }
+
+        if (directUrl != null) {
+            _uiState.update { state ->
+                state.copy(
+                    isSharedTrailerOverlayVisible = true,
+                    isSharedTrailerLoading = false,
+                    sharedTrailerUrl = directUrl,
+                    sharedTrailerAudioUrl = null,
+                    sharedTrailerErrorMessage = null,
+                    selectedSharedTrailer = trailer
+                )
+            }
+            return
         }
 
         _uiState.update { state ->
@@ -4230,7 +4301,7 @@ class MetaDetailsViewModel @Inject constructor(
             val source = lookup.source
 
             _uiState.update { state ->
-                if (state.selectedSharedTrailer?.ytId != trailer.ytId) {
+                if (state.selectedSharedTrailer?.playbackKey != trailer.playbackKey) {
                     state
                 } else {
                     state.copy(
@@ -4281,7 +4352,7 @@ class MetaDetailsViewModel @Inject constructor(
     }
 
     private fun mergeTrailers(existing: List<MetaTrailer>, incoming: List<MetaTrailer>): List<MetaTrailer> {
-        if (existing.isEmpty()) return incoming.distinctBy { it.ytId ?: it.name ?: it.type ?: "" }
+        if (existing.isEmpty()) return incoming.distinctBy { it.playbackKey ?: it.name ?: it.type ?: "" }
         if (incoming.isEmpty()) return existing
 
         val merged = LinkedHashMap<String, MetaTrailer>()
@@ -4289,13 +4360,15 @@ class MetaDetailsViewModel @Inject constructor(
         fun keyOf(trailer: MetaTrailer): String {
             val yt = trailer.ytId?.trim().orEmpty()
             if (yt.isNotBlank()) return "yt:$yt"
+            val url = trailer.url?.trim().orEmpty()
+            if (url.isNotBlank()) return "url:$url"
             val fallback = listOf(trailer.name, trailer.type, trailer.lang)
                 .joinToString("|") { it?.trim()?.lowercase().orEmpty() }
             return "meta:$fallback"
         }
 
-        existing.forEach { trailer -> merged.putIfAbsent(keyOf(trailer), trailer) }
         incoming.forEach { trailer -> merged.putIfAbsent(keyOf(trailer), trailer) }
+        existing.forEach { trailer -> merged.putIfAbsent(keyOf(trailer), trailer) }
         return merged.values.toList()
     }
 

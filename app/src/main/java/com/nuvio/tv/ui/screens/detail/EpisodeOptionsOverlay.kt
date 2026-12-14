@@ -640,7 +640,7 @@ private fun EpisodeOverlayActionButton(
         enabled = action.enabled,
         modifier = modifier,
         colors = ButtonDefaults.colors(
-            containerColor = NuvioTheme.colors.BackgroundCard,
+            containerColor = com.nuvio.tv.ui.v2.components.arcSurfaceColor(NuvioTheme.colors.BackgroundCard),
             contentColor = NuvioTheme.colors.TextPrimary,
             focusedContainerColor = NuvioTheme.colors.Secondary,
             focusedContentColor = NuvioTheme.colors.OnSecondary
@@ -793,7 +793,8 @@ internal fun episodeOverlayBackdropRequest(
         .crossfade(true)
         .size(width = widthPx, height = heightPx)
         .apply {
-            if (blur) transformations(BlurTransformation())
+            // The decode size above already shrinks the backdrop for blurring.
+            if (blur) transformations(BlurTransformation(downscale = 1))
         }
         .build()
 }
