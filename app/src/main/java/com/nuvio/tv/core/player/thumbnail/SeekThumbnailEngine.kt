@@ -562,6 +562,9 @@ object SeekThumbnails {
     /** Small boxes, 4K: coverage progress (0-99 %) for the paused hint, else null. */
     fun progressPercent(): Int? = if (server != null) null else session?.progressPercent()
 
+    /** Fork: the stats screen's Thumbnails line (coverage and whether pictures are being made now); null without a session. */
+    fun statsLine(): String? = if (server != null) "the media server's own" else session?.statsLine()
+
     /** One line for a playback report: what this title's thumbnails have done so far. Read only when a report is sent. */
     fun stateLine(): String = when {
         server != null -> "thumbnail_state source=media server"
@@ -3822,7 +3825,12 @@ object SeekThumbnails {
             if (copyTried || !wanted || !source.identityExact) return
             val sources = source.copySources ?: return
             val screenCopy = usenet || onDemand || copyFirst
-            if (afterPlayback || ended || (prepareStage in 1..4 && !screenCopy) || borrow != null || slotKeyframe.isEmpty()) return
+            // Fork: a release confirmed earlier has been copied into our store already; it no longer holds the copy back.
+            // On a small box a 4K title's own pictures, which an unconfirmed one waits for, are made only while paused:
+            // the copy is opened again instead, and its keyframes confirm it (often the same pictures, from a copy).
+            val adopted = borrow?.let { it.copy == null && (it.confirmed || (fourK && !MemoryGovernor.isStrongBox)) } == true
+            if (afterPlayback || ended || (prepareStage in 1..4 && !screenCopy) || (borrow != null && !adopted) ||
+                slotKeyframe.isEmpty()) return
             if (copyFirst && !CopyFirst.startsNow(prepareStage in 1..4, PlayerSessionTracker.firstFrameShown)) {
                 if (!copyWaitLogged) Log.i(COPY_TAG, "copy first: the copy starts at the film's first frame")
                 copyWaitLogged = true
@@ -3830,6 +3838,12 @@ object SeekThumbnails {
             }
             copyTried = true
             if (st.isMemoryOnly || coverageStored(st)) return
+            if (adopted) {
+                Log.i(COPY_TAG, if (borrow?.confirmed == true) "reuse: the release confirmed earlier is in our store - " +
+                    "the copy carries on making the rest" else "reuse: another release's thumbnails wait for 4K pictures " +
+                    "made only while paused - the copy is opened instead")
+                dropBorrow()
+            }
             val v = idx.video
             val picture = ThumbGeometry.outputSize(v.width, v.height, 1, 1, v.displayAspect)
             val pts = idx.keyframes.ptsUs
@@ -4805,6 +4819,30 @@ object SeekThumbnails {
         fun memoryFloorBytes(): Long =
             if (ended || stoppedExternally || latticeFinished) 0L else MemoryGovernor.coverageFloorBytes(fourK)
 
+        @Volatile private var statsSeenMade = -1
+        @Volatile private var statsMadeAt = 0L
+
+        /** Fork: "42 % · running" for the stats screen; running while a picture was made in the last few seconds. */
+        fun statsLine(): String {
+            val now = SystemClock.elapsedRealtime()
+            val made = synchronized(recentMade) { madeSeq } + (copy?.made ?: 0)
+            if (made != statsSeenMade) {
+                if (statsSeenMade >= 0) statsMadeAt = now
+                statsSeenMade = made
+            }
+            val total = latticeTotal
+            val done = latticeDone
+            val amount = if (total > 0) "${(done * 100L / total).coerceIn(0L, 100L)} %"
+                else "${runCatching { store?.slots()?.size }.getOrNull() ?: 0} stored"
+            val state = when {
+                total > 0 && done >= total -> "done"
+                ended -> "stopped"
+                statsMadeAt > 0L && now - statsMadeAt < STATS_RUNNING_MS -> "running"
+                else -> "idle"
+            }
+            return "$amount · $state"
+        }
+
         fun stateLine(): String = buildString {
             append("thumbnail_state made=").append(synchronized(recentMade) { madeSeq })
             append(" stored=").append(runCatching { store?.slots()?.size }.getOrNull() ?: 0)
@@ -4913,6 +4951,8 @@ object SeekThumbnails {
 internal const val MEMORY_HELD_REFUSALS = 3
 internal const val MEMORY_HELD_SPAN_MS = 10_000L
 private const val NEW_SCRUB_GAP_MS = 5_000L
+/** Fork: the stats screen says "running" this long after the last thumbnail was made. */
+private const val STATS_RUNNING_MS = 5_000L
 
 internal fun heldForMemory(nothingStored: Boolean, refusedRun: Int, refusingForMs: Long): Boolean =
     nothingStored && refusedRun >= MEMORY_HELD_REFUSALS && refusingForMs >= MEMORY_HELD_SPAN_MS

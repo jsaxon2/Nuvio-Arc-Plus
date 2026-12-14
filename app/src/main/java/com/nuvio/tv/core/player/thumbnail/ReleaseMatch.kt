@@ -106,6 +106,14 @@ internal object ReleaseMatch {
     /** The shift [findShift] found, with the keyframe pairs behind it overall and per third of the own timeline. */
     class Shift(val shiftUs: Long, val pairs: Int, val thirds: IntArray, val atZero: Int)
 
+    /** Fork: keyframe pairs, in all and in each third, that prove a copy is the same edit without a picture check. */
+    const val PROOF_PAIRS = 200
+    const val PROOF_PAIRS_PER_THIRD = 40
+
+    /** Fork: [s] lines up so many keyframes, all through the film, that the copy can only be the same edit. */
+    fun provesSameEdit(s: Shift): Boolean =
+        s.pairs >= PROOF_PAIRS && s.thirds.size == 3 && s.thirds.all { it >= PROOF_PAIRS_PER_THIRD }
+
     /**
      * The one shift (copy minus own, us) that lines the copy's keyframes up with the own ones, within [maxShiftUs]
      * either way. Both encodes put keyframes on scene cuts, so at the right shift hundreds land on the same frame; a

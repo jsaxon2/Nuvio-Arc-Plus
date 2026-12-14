@@ -38,6 +38,9 @@ internal interface CopySources {
     /** Loads the source list now instead of once playback has settled in (usually a cache hit from the details page). */
     suspend fun loadNow() = Unit
 
+    /** Fork: every add-on has answered (the list may be read early, after the first). */
+    suspend fun listComplete(): Boolean = true
+
     /**
      * Follows [offer]'s redirects now with one tiny read, so the pass starts on the final link; only for links with
      * nothing to add or remove. The milliseconds it took, null when not done.
@@ -236,6 +239,9 @@ internal class CopyPass(
 
     private class Unusable(why: String) : Exception(why)
 
+    /** Fork: the keyframe line-up of the copy being opened, null when none stood out. */
+    @Volatile private var lineUpShift: ReleaseMatch.Shift? = null
+
     /** Copy lengths whose keyframes followed no one shift: another cut, so another copy of that length is too. */
     private val otherCuts = HashSet<Long>()
     @Volatile private var unusableWhy: String? = null
@@ -249,6 +255,7 @@ internal class CopyPass(
         val maxUs = (if (ratio == null) ReleaseMatch.MAX_SHIFT_MS else ReleaseMatch.SAME_LENGTH_MS) * 1000L
         val found = if (own.keyframesUs.isEmpty()) null
             else ReleaseMatch.findShift(own.keyframesUs, index.keyframes.ptsUs, maxUs, own.durationMs * 1000L)
+        lineUpShift = found
         fun note(f: ReleaseMatch.Shift) = Log.i(TAG, String.format(java.util.Locale.ROOT,
             "copy lined up by its keyframes: shift %+.2f s (%d keyframes on the same frame, %s by third, %d unshifted)",
             f.shiftUs / 1_000_000.0, f.pairs, f.thirds.joinToString("/"), f.atZero))
@@ -509,23 +516,36 @@ internal class CopyPass(
         }
         if (stopping) return end(State.STOPPED, stopWhy ?: "stopped")
         runCatching { sources.loadNow() }.onFailure { if (it is CancellationException) throw it }
-        val offers = awaitOffers() ?: return end(State.STOPPED, "the player's source list did not load")
-        val usable = ArrayList<CopyOffer>()
-        val reasons = ArrayList<String>()
-        var logged = 0
-        val editions = CopyChoice.editions(offers.playingText)
-        for (o in offers.offers) {
-            val why = verdict(o, offers, editions)
-            if (why == null) {
-                usable += o
-            } else {
-                reasons += why
-                if (logged++ < MAX_REJECT_LOGS) Log.i(TAG, "not used: ${o.label} - $why")
+        var offers = awaitOffers() ?: return end(State.STOPPED, "the player's source list did not load")
+        val firstOffer = first
+        suspend fun rank(listed: CopyOffers): List<CopyOffer> {
+            val usable = ArrayList<CopyOffer>()
+            val reasons = ArrayList<String>()
+            var logged = 0
+            val editions = CopyChoice.editions(listed.playingText)
+            for (o in listed.offers) {
+                val why = verdict(o, listed, editions)
+                if (why == null) {
+                    usable += o
+                } else {
+                    reasons += why
+                    if (logged++ < MAX_REJECT_LOGS) Log.i(TAG, "not used: ${o.label} - $why")
+                }
+            }
+            if (reasons.isNotEmpty()) Log.i(TAG, "not used: " + CopyChoice.reasonTally(reasons))
+            return CopyChoice.order(usable.filter { o -> firstOffer == null || !CopyFirst.sameOffer(o, firstOffer) },
+                own.usenet, own.durationMs, own.awayServer, penalised = { book?.penalised(it) == true }) { sources.multiRange(it) }
+        }
+        var ranked = rank(offers)
+        // Fork: the list can be read when the first add-on answers (playback resumed from Continue watching loads it
+        // then); a copy from an add-on still answering was missed, and the pass ended for the whole film.
+        if (ranked.isEmpty() && !stopping && !listCompleteNow()) {
+            Log.i(TAG, "no copy among the ${offers.offers.size} sources listed so far - waiting for the other add-ons")
+            if (awaitListComplete()) {
+                offers = awaitOffers() ?: offers
+                ranked = rank(offers)
             }
         }
-        if (reasons.isNotEmpty()) Log.i(TAG, "not used: " + CopyChoice.reasonTally(reasons))
-        val ranked = CopyChoice.order(usable.filter { o -> first == null || !CopyFirst.sameOffer(o, first) }, own.usenet,
-            own.durationMs, own.awayServer, penalised = { book?.penalised(it) == true }) { sources.multiRange(it) }
         if (ranked.isEmpty() && first == null) {
             return end(State.DONE, "no copy of this title among ${offers.offers.size} sources fits")
         }
@@ -577,6 +597,19 @@ internal class CopyPass(
         "${o.label} [${o.kind.name.lowercase()}, ${o.height}p ${o.codec.name}${if (o.hdr) " HDR" else ""}" +
             "${if (o.web) " WEB" else ""}${o.sizeBytes?.let { ", ${it / (1024 * 1024)} MB" } ?: ""}" +
             "${o.durationMs?.let { ", ${it / 1000} s" } ?: ""}${if (CopyChoice.heavy(o, own.durationMs)) ", heavy" else ""}]"
+
+    private suspend fun listCompleteNow(): Boolean =
+        runCatching { sources.listComplete() }.onFailure { if (it is CancellationException) throw it }.getOrDefault(true)
+
+    /** Fork: true once every add-on has answered, false when the pass stopped or [LIST_WAIT_MS] went by first. */
+    private suspend fun awaitListComplete(): Boolean {
+        val deadline = SystemClock.elapsedRealtime() + LIST_WAIT_MS
+        while (!stopping && SystemClock.elapsedRealtime() < deadline) {
+            if (listCompleteNow()) return true
+            delay(LIST_POLL_MS)
+        }
+        return false
+    }
 
     private suspend fun awaitOffers(): CopyOffers? {
         val deadline = SystemClock.elapsedRealtime() + LIST_WAIT_MS
@@ -699,6 +732,14 @@ internal class CopyPass(
             val rgb565 = runCatching { ImagePerformancePreferences(context).rgb565Enabled }.getOrDefault(true)
             val key = ThumbStore.copyKeyFor(own.identity, fileLength, own.pictureW, own.pictureH)
             if (own.store.verdictOn(key) == false) throw Unusable("its pictures did not match this title before")
+            // Fork: hundreds of keyframes on the same frame in every third is the same edit of the film; that is kept
+            // as the verdict, so its pictures need no own 4K pictures to confirm them. A small box makes those only
+            // while paused, and until then the copy could not carry on after the film was opened again.
+            val shift = lineUpShift
+            if (own.store.verdictOn(key) == null && shift != null && ReleaseMatch.provesSameEdit(shift)) {
+                own.store.noteVerdict(key, true)
+                Log.i(TAG, "${offer.label}: ${shift.pairs} keyframes on the same frame - the same edit, no picture check")
+            }
             if (ThumbStore.isBusy(key)) throw Unusable("another pass is writing its thumbnails")
             ThumbStore.markBusy(key)
             val store = runCatching { ThumbStore.openKey(context, key, rgb565) }.getOrElse {

@@ -778,6 +778,9 @@ class PlayerViewModel @Inject constructor(
             )
         }
 
+        // Fork: seek thumbnails for this title: how much is covered, and whether they are being made right now.
+        com.nuvio.tv.core.player.thumbnail.SeekThumbnails.statsLine()?.let { rows += StatsRow("Thumbnails", it, StatsDot.NONE) }
+
         // Buffer health with startup grace and end-of-file guard.
         player?.let {
             val aheadMs = (it.bufferedPosition - it.currentPosition).coerceAtLeast(0L)

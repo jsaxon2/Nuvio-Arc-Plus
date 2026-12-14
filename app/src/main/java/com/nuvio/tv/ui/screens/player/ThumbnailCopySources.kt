@@ -46,6 +46,9 @@ internal interface CopyListHost {
 
     suspend fun loadNow() = Unit
 
+    /** Fork: every add-on has answered. */
+    suspend fun listComplete(): Boolean = true
+
     /** The list with the playing entry; null while it is not loaded. */
     suspend fun listed(): CopyListed?
 
@@ -79,6 +82,8 @@ internal class PlayerCopyList(private val controller: PlayerRuntimeController) :
         // A list taken over from the stream screen is ready within moments: waited for, not polled.
         fromMemory?.let { withTimeoutOrNull(MEMORY_LIST_WAIT_MS) { it.join() } }
     }
+
+    override suspend fun listComplete(): Boolean = withContext(Dispatchers.Main) { controller.sourceStreamsFetchCompleted }
 
     private companion object {
         const val MEMORY_LIST_WAIT_MS = 2_000L
@@ -188,6 +193,8 @@ internal class ThumbnailCopySources(
     @Volatile private var playingUrl: String? = null
 
     override suspend fun loadNow() = host.loadNow()
+
+    override suspend fun listComplete(): Boolean = host.listComplete()
 
     override suspend fun offers(): CopyOffers? {
         val snap = host.listed() ?: return null

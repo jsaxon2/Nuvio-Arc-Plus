@@ -83,6 +83,13 @@ tube. Unit tests are included where the logic is testable; the commit messages e
   address range, and the next film fills it again, but each player counted that range as used, so a film opened
   again in the same session got a 50 MB buffer (about 4 s of a 4K remux) and stalled. What the buffer gave back is
   now remembered for the whole process.
+- **Seek thumbnails from a lighter copy keep going during playback** (small boxes, 4K): a copy whose keyframes line
+  up with the film's (hundreds on the same frame in every third) counts as confirmed and is remembered, so its
+  pictures no longer wait for a check that needs 4K pictures, which a small box makes only while paused. A film
+  opened again carries on with the copy instead of waiting, and the copy search waits for every add-on before it
+  decides no copy fits (resumed from Continue watching, the list is read when the first add-on answers).
+- **Thumbnails on the stats screen** (Video): how much of the film has thumbnails and whether they are being made
+  now (running, idle, done, stopped).
 - **Frame rate matching for movies only** (Playback > Video > Auto frame rate & resolution > Movies only): with
   Frame Rate Matching on, movies switch the TV's frame rate and resolution as before, while episodes play at the
   TV's current mode with no wait for the switch. Pairs best with On start/stop.
