@@ -494,6 +494,7 @@ class BufferMemoryKeeper(
                 "level=$pressureLevel playing=$playing")
         }
         tendPausedPieces(playing) { free }
+        tendThumbReserve()
         if (!warningsOnly) {
             tendPausedCap(playing, free)
             tendAddressSpace()
@@ -592,7 +593,8 @@ class BufferMemoryKeeper(
     internal fun tendAddressSpace() {
         if (detached) return
         val usedMb = addressSpaceUsedMb() ?: return
-        val ceilingMb = addressSpaceCeilingMb()
+        // Fork: room left for thumbnail decodes while they ask (they check the same ceiling).
+        val ceilingMb = addressSpaceCeilingMb() - BufferSizing.thumbAddressReserveMb()
         val budget = control.uncappedBudgetBytes.coerceAtLeast(0L)
         val held = control.bufferAllocator.totalBytesAllocated.toLong()
         if (!budgetManaged) {
@@ -760,15 +762,35 @@ class BufferMemoryKeeper(
             level < 0L -> pausedCapBytes
             else -> minOf(level, pausedCapBytes)
         }
-        val pressure = when {
+        val roomed = when {
             roomCapBytes < 0L -> paused
             paused < 0L -> roomCapBytes
             else -> minOf(paused, roomCapBytes)
+        }
+        // Fork: a thumbnail copy decodes beside the film: the buffer gives back some memory for it.
+        val thumbReserve = appliedThumbReserveMb * MB
+        val pressure = if (thumbReserve <= 0L) roomed else {
+            val thumbCap = (budget - thumbReserve).coerceAtLeast(minOf(budget, floorBytes))
+            if (roomed < 0L) thumbCap else minOf(roomed, thumbCap)
         }
         if (lentBytes <= 0L || lendingHeld) return pressure
         val floor = minOf(budget, maxOf(floorBytes, lendFloorBytes))
         val lent = (budget - lentBytes).coerceAtLeast(floor)
         return if (pressure < 0L) lent else minOf(pressure, lent)
+    }
+
+    /** Fork: the thumbnail reserve in effect ([BufferSizing.thumbMemoryReserveMb]), applied when it changes. */
+    @Volatile private var appliedThumbReserveMb = 0L
+
+    private fun tendThumbReserve() {
+        val reserve = BufferSizing.thumbMemoryReserveMb()
+        if (reserve == appliedThumbReserveMb) return
+        appliedThumbReserveMb = reserve
+        applyTarget()
+        BufferSizing.thumbMemoryReserveApplied = reserve > 0L
+        val freed = if (reserve > 0L) trimIdle(null) else 0L
+        Log.i(TAG, "BUFFER_MEMORY: thumbnail copy reserve ${if (reserve > 0L) "on ${reserve}MB" else "off"} " +
+            "capMb=${capOrBudgetMb()} freedMb=${freed / MB}")
     }
 
     private fun applyTarget() {

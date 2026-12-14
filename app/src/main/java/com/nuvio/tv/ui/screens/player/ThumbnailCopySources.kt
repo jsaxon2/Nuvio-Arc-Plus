@@ -49,6 +49,9 @@ internal interface CopyListHost {
     /** Fork: every add-on has answered. */
     suspend fun listComplete(): Boolean = true
 
+    /** Fork: the auto-play add-on list; copies come only from these sources. Empty: any. */
+    suspend fun copyAddons(): Set<String> = emptySet()
+
     /** The list with the playing entry; null while it is not loaded. */
     suspend fun listed(): CopyListed?
 
@@ -84,6 +87,9 @@ internal class PlayerCopyList(private val controller: PlayerRuntimeController) :
     }
 
     override suspend fun listComplete(): Boolean = withContext(Dispatchers.Main) { controller.sourceStreamsFetchCompleted }
+
+    override suspend fun copyAddons(): Set<String> =
+        controller.playerSettingsDataStore.playerSettings.first().streamAutoPlaySelectedAddons
 
     private companion object {
         const val MEMORY_LIST_WAIT_MS = 2_000L
@@ -205,6 +211,8 @@ internal class ThumbnailCopySources(
         debrid.notePlaying(snap.playingHash)
         debrid.sweepLeftovers()
         val settings = host.debridSettings.first()
+        val allowedAddons = runCatching { host.copyAddons() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+            .getOrDefault(emptySet())
         val ids = HashMap<String, Stream>()
         val leftOut = LinkedHashMap<String, Int>()
         fun leaveOut(why: String) {
@@ -214,7 +222,16 @@ internal class ThumbnailCopySources(
         var torboxRead = false
         val offers = snap.streams.mapIndexedNotNull { i, stream ->
             if (i == snap.playingIndex) return@mapIndexedNotNull null
-            if (!SourceFailoverSelection.isAutoFailoverPlayable(stream, snap.season, snap.episode)) return@mapIndexedNotNull null
+            // Fork: only the add-ons auto-play may pick from (not other add-ons, not plugins).
+            if (allowedAddons.isNotEmpty() && CopyAddonScope.sourceName(stream) !in allowedAddons) {
+                leaveOut("not on the auto-play add-on list (${CopyAddonScope.sourceName(stream)})")
+                return@mapIndexedNotNull null
+            }
+            if (!SourceFailoverSelection.isAutoFailoverPlayable(stream, snap.season, snap.episode) &&
+                !CopyAddonScope.torboxCachedTorrent(stream, debrid.routeOf(stream, settings))) {
+                leaveOut(CopyAddonScope.unplayableWhy(stream))
+                return@mapIndexedNotNull null
+            }
             val route = if (stream.serverTarget == null) debrid.routeOf(stream, settings) else null
             val kind = when {
                 stream.serverTarget != null -> {
@@ -448,3 +465,32 @@ internal class ThumbnailCopySources(
  */
 internal fun copyCandidates(listed: List<Stream>, resolutionOnly: List<Stream>): List<Stream> =
     if (resolutionOnly.isEmpty()) listed else listed + resolutionOnly
+
+/** Fork: which list entries a copy may come from. */
+internal object CopyAddonScope {
+    /** The name the auto-play add-on list uses for [stream]'s source. */
+    fun sourceName(stream: Stream): String =
+        if (stream.builtInUsenetRank != null) com.nuvio.tv.core.usenet.BuiltInUsenetService.GROUP_NAME else stream.addonName
+
+    /**
+     * A plain torrent (Torrentio without a debrid key) whose cache check found it on TorBox: auto failover skips it, but
+     * a copy can add it to the TorBox list and remove it again ([CopyRoute.Torbox]).
+     */
+    fun torboxCachedTorrent(stream: Stream, route: CopyRoute?): Boolean {
+        if (!stream.isTorrent() || route != CopyRoute.Torbox) return false
+        val status = stream.debridCacheStatus ?: return false
+        return status.state == com.nuvio.tv.domain.model.StreamDebridCacheState.CACHED &&
+            status.providerId.contains("torbox", ignoreCase = true)
+    }
+
+    fun unplayableWhy(stream: Stream): String = when {
+        stream.isExternal() -> "an external link"
+        SourceFailoverSelection.isUsenet(stream) -> "Usenet"
+        else -> when (stream.debridCacheStatus?.state) {
+            com.nuvio.tv.domain.model.StreamDebridCacheState.CHECKING -> "the cache check had not finished"
+            com.nuvio.tv.domain.model.StreamDebridCacheState.NOT_CACHED -> "not cached on the debrid service"
+            com.nuvio.tv.domain.model.StreamDebridCacheState.UNKNOWN -> "cache state not known"
+            else -> if (stream.isTorrent()) "a torrent not known to be cached on TorBox" else "no playable link"
+        }
+    }
+}

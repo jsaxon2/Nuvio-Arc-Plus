@@ -336,8 +336,12 @@ internal object MemoryGovernor {
     ): GovernorVerdict {
         // When 4K may decode is the scheduler's rule, this only checks that it is affordable.
         if (addressSpace && !is64Bit && !decoderWarm) {
+            // Fork: the buffer keeps room under its ceiling while thumbnails decode, instead of filling all of it.
+            com.nuvio.tv.core.player.BufferSizing.noteThumbAddressWanted()
             val vm = readVmSizeMb()
-            val ceiling = addressSpaceCeilingFor(loadingHeld,
+            // Fork: a copy's small decoder (up to 1080p, opened once and kept warm) may use the room above the buffer's
+            // ceiling, short of the hard spare: the buffer stops at its ceiling, and a playing film filled it to the top.
+            val ceiling = addressSpaceCeilingFor(loadingHeld || tier == DecodeTier.SW_UP_TO_1080P,
                 com.nuvio.tv.core.player.BufferSizing.addressSpaceCeiling32BitMb,
                 com.nuvio.tv.core.player.BufferSizing.addressSpaceLimit32BitMb)
             if (vm != null && vm + tier.addressSpaceMb > ceiling) {

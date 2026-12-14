@@ -315,6 +315,7 @@ class StreamScreenViewModel @Inject constructor(
             else "${contentType.ifBlank { "movie" }}|${contentId ?: videoId}|-1|-1",
         season = season,
         episode = episode,
+        copyAddons = playerSettingsDataStore.playerSettings.map { it.streamAutoPlaySelectedAddons },
     )
 
     /** Set while this picker is choosing a source for a watch party: rows show how they compare with the host's file. */

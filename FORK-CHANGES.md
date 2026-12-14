@@ -88,8 +88,16 @@ tube. Unit tests are included where the logic is testable; the commit messages e
   pictures no longer wait for a check that needs 4K pictures, which a small box makes only while paused. A film
   opened again carries on with the copy instead of waiting, and the copy search waits for every add-on before it
   decides no copy fits (resumed from Continue watching, the list is read when the first add-on answers).
-- **Thumbnails on the stats screen** (Video): how much of the film has thumbnails and whether they are being made
-  now (running, idle, done, stopped).
+- **Thumbnail copies only from the auto-play add-ons**: a copy comes only from the add-ons on the auto-play list
+  (never other add-ons or plugins; any source when the list is empty). Plain torrents (Torrentio without a debrid key)
+  that the cache check found on TorBox can be copies: added to the TorBox list for the copy and removed again. The log
+  says why each left-out source was left out.
+- **Copy thumbnails fit beside a playing 4K film on 32-bit boxes**: while a copy decodes the buffer stays 100 MB
+  under its address-space ceiling and gives back 150 MB of memory (the copy then uses the funded memory floors), and
+  the copy's small decoder (up to 1080p) may open above the buffer's ceiling, short of the 300 MB hard spare. The
+  buffer grows back a minute after the copy stops asking.
+- **Thumbnails on the stats screen** (Video): "every min 98 % · every 10 s 14 % · running" - the minute grid the
+  pass fills first, then every slot, and whether pictures are being made now (running, idle, done, stopped).
 - **Frame rate matching for movies only** (Playback > Video > Auto frame rate & resolution > Movies only): with
   Frame Rate Matching on, movies switch the TV's frame rate and resolution as before, while episodes play at the
   TV's current mode with no wait for the switch. Pairs best with On start/stop.

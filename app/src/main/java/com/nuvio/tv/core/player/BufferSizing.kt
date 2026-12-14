@@ -63,6 +63,46 @@ object BufferSizing {
     /** The buffer stops growing once the process uses this much of a [limitMb] limit. */
     fun addressSpaceCeilingMb(limitMb: Long): Long = limitMb - addressSpaceSpareMb(limitMb)
 
+    /** Fork: room the buffer leaves under its ceiling while thumbnail decodes ask for 32-bit address space. */
+    const val THUMB_ADDRESS_RESERVE_MB = 100L
+    /** Fork: the reserve is kept this long after the last thumbnail decode asked. */
+    const val THUMB_ADDRESS_WANT_MS = 60_000L
+    @Volatile private var thumbAddressWantedAtMs = Long.MIN_VALUE
+
+    /** Fork: a thumbnail decode checked the 32-bit address space (the buffer would otherwise fill all of it). */
+    fun noteThumbAddressWanted(nowMs: Long = System.nanoTime() / 1_000_000L) {
+        thumbAddressWantedAtMs = nowMs
+    }
+
+    /** Fork: the room the buffer leaves for thumbnail decodes now. */
+    fun thumbAddressReserveMb(nowMs: Long = System.nanoTime() / 1_000_000L): Long {
+        val at = thumbAddressWantedAtMs
+        return if (at != Long.MIN_VALUE && nowMs - at in 0 until THUMB_ADDRESS_WANT_MS) THUMB_ADDRESS_RESERVE_MB else 0L
+    }
+
+    /** Fork: memory the buffer gives back on a small box while a thumbnail copy decodes next to a playing film. */
+    const val THUMB_MEMORY_RESERVE_MB = 150L
+    @Volatile private var thumbMemoryWantedAtMs = Long.MIN_VALUE
+
+    /** Fork: a thumbnail copy is about to decode (or waits for memory to) on a small box. */
+    fun noteThumbMemoryWanted(nowMs: Long = System.nanoTime() / 1_000_000L) {
+        thumbMemoryWantedAtMs = nowMs
+    }
+
+    /** Fork: how much smaller the buffer is kept now so a thumbnail copy can decode. */
+    fun thumbMemoryReserveMb(nowMs: Long = System.nanoTime() / 1_000_000L): Long {
+        val at = thumbMemoryWantedAtMs
+        return if (at != Long.MIN_VALUE && nowMs - at in 0 until THUMB_ADDRESS_WANT_MS) THUMB_MEMORY_RESERVE_MB else 0L
+    }
+
+    /** Fork: the buffer keeper has made the buffer smaller for a thumbnail copy (it frees memory on its next check). */
+    @Volatile var thumbMemoryReserveApplied: Boolean = false
+
+    internal fun resetThumbAddressWantForTest() {
+        thumbAddressWantedAtMs = Long.MIN_VALUE
+        thumbMemoryWantedAtMs = Long.MIN_VALUE
+    }
+
     /** 32-bit process: the buffer stops growing once the process uses this much of its address space. */
     val addressSpaceCeiling32BitMb: Long get() = addressSpaceCeilingMb(addressSpaceLimit32BitMb)
     val addressSpaceLimit32BitMb: Long by lazy { addressSpaceLimitMb() }

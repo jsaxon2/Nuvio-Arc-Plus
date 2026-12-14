@@ -4822,7 +4822,10 @@ object SeekThumbnails {
         @Volatile private var statsSeenMade = -1
         @Volatile private var statsMadeAt = 0L
 
-        /** Fork: "42 % · running" for the stats screen; running while a picture was made in the last few seconds. */
+        /**
+         * Fork: the stats screen's line, e.g. "every min 98 % · every 10 s 14 % · running": the minute grid the pass fills
+         * first, then every slot; running while a picture was made in the last few seconds.
+         */
         fun statsLine(): String {
             val now = SystemClock.elapsedRealtime()
             val made = synchronized(recentMade) { madeSeq } + (copy?.made ?: 0)
@@ -4830,12 +4833,27 @@ object SeekThumbnails {
                 if (statsSeenMade >= 0) statsMadeAt = now
                 statsSeenMade = made
             }
+            val st = store
+            val slots = slotKeyframe
+            var fineTotal = 0
+            var fineDone = 0
+            if (st != null) {
+                for (slot in slots.indices) {
+                    if (slots[slot] < 0) continue
+                    fineTotal++
+                    if (st.has(slot.toLong() * SPACING_MS * 1000L)) fineDone++
+                }
+            }
+            fun pct(done: Int, total: Int) = "${(done * 100L / total).coerceIn(0L, 100L)} %"
             val total = latticeTotal
-            val done = latticeDone
-            val amount = if (total > 0) "${(done * 100L / total).coerceIn(0L, 100L)} %"
-                else "${runCatching { store?.slots()?.size }.getOrNull() ?: 0} stored"
+            val amount = buildList {
+                if (total > 0) add("every min ${pct(latticeDone, total)}")
+                if (fineTotal > 0) add("every ${SPACING_MS / 1000} s ${pct(fineDone, fineTotal)}")
+                if (isEmpty()) add("${runCatching { st?.slots()?.size }.getOrNull() ?: 0} stored")
+            }.joinToString(" · ")
             val state = when {
-                total > 0 && done >= total -> "done"
+                fineTotal > 0 && fineDone >= fineTotal -> "done"
+                fineTotal == 0 && total > 0 && latticeDone >= total -> "done"
                 ended -> "stopped"
                 statsMadeAt > 0L && now - statsMadeAt < STATS_RUNNING_MS -> "running"
                 else -> "idle"

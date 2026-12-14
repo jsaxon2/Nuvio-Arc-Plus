@@ -32,6 +32,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -45,7 +46,10 @@ internal class PrePickCopyList(
     private val season: Int?,
     private val episode: Int?,
     private val title: String,
+    private val copyAddonList: Flow<Set<String>>? = null,
 ) : CopyListHost {
+    override suspend fun copyAddons(): Set<String> = copyAddonList?.first() ?: emptySet()
+
     @Volatile var playingIndex = -1
     @Volatile private var picked = false
     @Volatile private var pickedHash: String? = null
@@ -103,6 +107,7 @@ internal class StreamCopyPrePick(
     private val title: String,
     private val season: Int?,
     private val episode: Int?,
+    private val copyAddons: Flow<Set<String>>? = null,
 ) {
     private companion object {
         const val TAG = "ThumbCopy"
@@ -148,7 +153,7 @@ internal class StreamCopyPrePick(
         )
         if (!starts) return
         MemoryGovernor.init(context)
-        val list = PrePickCopyList(context, serverPlayback, resolver, debridSettings, streams, season, episode, title)
+        val list = PrePickCopyList(context, serverPlayback, resolver, debridSettings, streams, season, episode, title, copyAddons)
         val sources = ThumbnailCopySources(list, debrid)
         val all = sources.offers() ?: return
         val assumed = CopyPrePick.assumedPlaying(all.offers)

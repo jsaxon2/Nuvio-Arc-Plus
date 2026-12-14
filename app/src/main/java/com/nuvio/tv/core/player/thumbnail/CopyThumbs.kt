@@ -1293,8 +1293,13 @@ internal class CopyPass(
                     decoder.trim()
                     OWN_DECODER
                 }
-                decoder != null -> MemoryGovernor.allow(copyTier, decoderWarm = decoder.warm, addressSpace = true)
-                    .takeIf { !it.allowed }?.let {
+                decoder != null -> run {
+                    // Fork: on a small box the buffer gives back memory while the copy decodes; its funded floors apply.
+                    val reserved = !MemoryGovernor.isStrongBox && s?.playing == true
+                    if (reserved) com.nuvio.tv.core.player.BufferSizing.noteThumbMemoryWanted()
+                    MemoryGovernor.allow(copyTier, decoderWarm = decoder.warm, addressSpace = true,
+                        funded = reserved && com.nuvio.tv.core.player.BufferSizing.thumbMemoryReserveApplied)
+                }.takeIf { !it.allowed }?.let {
                         memory = true
                         decoder.trim()
                         "memory (${it.reason})"
