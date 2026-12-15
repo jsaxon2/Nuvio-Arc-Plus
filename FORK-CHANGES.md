@@ -68,6 +68,10 @@ tube. Unit tests are included where the logic is testable; the commit messages e
 - **Reset progress** in the long-press menus of the Resume button and of an episode: removes the saved
   position without marking anything watched or unwatched. The player's episode panel shares the menu but
   doesn't opt in.
+- **Missing episode images filled in**: an episode with no image (or Cinemeta's, which often 404s) gets TVmaze's
+  still, then one of the show's textless TMDB backdrops, spread across the episodes. TMDB's own image always wins,
+  so a real one shows once it's added. TVmaze is always tried; Settings > Layout > Detail page > "Show a scene for
+  missing episode images" (on) can leave the rest blank. The player's episode panel and Next up card use them too.
 
 ## Player
 
@@ -96,6 +100,12 @@ tube. Unit tests are included where the logic is testable; the commit messages e
   under its address-space ceiling and gives back 150 MB of memory (the copy then uses the funded memory floors), and
   the copy's small decoder (up to 1080p) may open above the buffer's ceiling, short of the 300 MB hard spare. The
   buffer grows back a minute after the copy stops asking.
+- **Copy thumbnails start on a 4K film's first open on 32-bit boxes** (Box R): the film's index is read while it
+  plays when a copy may run (it was read only once 4K could decode, i.e. paused, so nothing started), the 150 MB
+  comes off the buffer cap already in effect (memory pressure had capped it below budget minus 150, freeing
+  nothing), and a picture swap holds back just before its decode is tried again with the same floors as the gate
+  before it (against the stricter floor every fetched picture was dropped, unlogged). The stats screen's
+  Thumbnails line shows the copy's progress, "(unconfirmed)" until the picture check confirms it.
 - **Release notes after an update**: the first start after any update (installed by the user, not only by the idle
   job) shows the "updated" banner once, with the installed version's notes read from its GitHub release (the idle
   job's notice used to show none). Settings > About > What's new opens those notes at any time.

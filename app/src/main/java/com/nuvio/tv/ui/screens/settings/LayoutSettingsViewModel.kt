@@ -80,6 +80,7 @@ data class LayoutSettingsUiState(
     val posterCardCornerRadiusDp: Int = 12,
     val cardDepthStyle: CardDepthStyle = CardDepthStyle(),
     val blurUnwatchedEpisodes: Boolean = false,
+    val episodeArtBackups: Boolean = true,
     val detailSeasonPostersEnabled: Boolean = false,
     val randomEpisodeEnabled: Boolean = false,
     val recentlyWatchedSimklEnabled: Boolean = false,
@@ -165,6 +166,7 @@ sealed class LayoutSettingsEvent {
         val enabled: Boolean
     ) : LayoutSettingsEvent()
     data class SetBlurUnwatchedEpisodes(val enabled: Boolean) : LayoutSettingsEvent()
+    data class SetEpisodeArtBackups(val enabled: Boolean) : LayoutSettingsEvent()
     data class SetDetailSeasonPostersEnabled(val enabled: Boolean) : LayoutSettingsEvent()
     data class SetRandomEpisodeEnabled(val enabled: Boolean) : LayoutSettingsEvent()
     data class SetRecentlyWatchedSimklEnabled(val enabled: Boolean) : LayoutSettingsEvent()
@@ -395,6 +397,11 @@ class LayoutSettingsViewModel @Inject constructor(
         viewModelScope.launch {
             layoutPreferenceDataStore.blurUnwatchedEpisodes.distinctUntilChanged().collectLatest { enabled ->
                 updateUiStateIfChanged { it.copy(blurUnwatchedEpisodes = enabled) }
+            }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.episodeArtBackups.distinctUntilChanged().collectLatest { enabled ->
+                updateUiStateIfChanged { it.copy(episodeArtBackups = enabled) }
             }
         }
         viewModelScope.launch {
@@ -631,6 +638,9 @@ class LayoutSettingsViewModel @Inject constructor(
             is LayoutSettingsEvent.SetCardDepthSurfaceEnabled ->
                 setCardDepthSurfaceEnabled(event.surface, event.enabled)
             is LayoutSettingsEvent.SetBlurUnwatchedEpisodes -> setBlurUnwatchedEpisodes(event.enabled)
+            is LayoutSettingsEvent.SetEpisodeArtBackups -> viewModelScope.launch {
+                layoutPreferenceDataStore.setEpisodeArtBackups(event.enabled)
+            }
             is LayoutSettingsEvent.SetDetailSeasonPostersEnabled -> setDetailSeasonPostersEnabled(event.enabled)
             is LayoutSettingsEvent.SetRandomEpisodeEnabled -> setRandomEpisodeEnabled(event.enabled)
             is LayoutSettingsEvent.SetRecentlyWatchedSimklEnabled -> setRecentlyWatchedSimklEnabled(event.enabled)

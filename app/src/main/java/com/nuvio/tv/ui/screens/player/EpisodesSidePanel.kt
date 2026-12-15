@@ -896,9 +896,15 @@ private fun EpisodeItem(
                     .clip(RoundedCornerShape(NuvioTheme.radii.md))
                     .background(com.nuvio.tv.ui.v2.components.arcSurfaceColor(NuvioTheme.colors.SurfaceVariant))
             ) {
+                // Fork: TVmaze's picture, then a scene from the show, when the episode's own is missing or broken.
+                val stillChoices = remember(episode.thumbnail, episode.thumbnailFallbacks) {
+                    (listOfNotNull(episode.thumbnail?.takeIf { it.isNotBlank() }) + episode.thumbnailFallbacks).distinct()
+                }
+                var stillChoice by remember(stillChoices) { mutableStateOf(0) }
                 AsyncImage(
+                    onError = { if (stillChoice < stillChoices.size - 1) stillChoice++ },
                     model = ImageRequest.Builder(LocalContext.current)
-                        .data(episode.thumbnail)
+                        .data(stillChoices.getOrNull(stillChoice))
                         .crossfade(true)
                         .apply {
                             if (shouldBlur) {

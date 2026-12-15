@@ -228,7 +228,9 @@ data class Video(
      */
     val imdbId: String? = null,
     val imdbSeason: Int? = null,
-    val imdbEpisode: Int? = null
+    val imdbEpisode: Int? = null,
+    /** Fork: pictures tried in order when [thumbnail] is missing or fails to load (TVmaze, then a show backdrop). */
+    val thumbnailFallbacks: List<String> = emptyList()
 )
 
 @Immutable

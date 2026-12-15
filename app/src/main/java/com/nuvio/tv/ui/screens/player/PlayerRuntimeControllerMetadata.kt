@@ -81,7 +81,8 @@ internal fun PlayerRuntimeController.initializeCloudPlaybackSequence() {
 }
 
 internal fun PlayerRuntimeController.applyMetaDetails(meta: Meta) {
-    metaVideos = meta.videos
+    metaVideos = meta.videos.withEpisodeArt(playerEpisodeArt)
+    fillEpisodeArt()
     metaGenres = meta.genres
     metaCountry = meta.country
     // Fill in content language from meta if not provided via navigation args.
@@ -285,6 +286,7 @@ internal fun PlayerRuntimeController.recomputeNextEpisode(resetVisibility: Boole
             episode = resolvedNext.episode ?: (idx + 2),
             title = resolvedNext.title,
             thumbnail = resolvedNext.thumbnail,
+            thumbnailFallbacks = resolvedNext.thumbnailFallbacks,
             overview = resolvedNext.overview,
             released = resolvedNext.released,
             hasAired = true,
@@ -324,6 +326,7 @@ internal fun PlayerRuntimeController.recomputeNextEpisode(resetVisibility: Boole
         episode = resolvedNext.episode ?: return,
         title = resolvedNext.title,
         thumbnail = resolvedNext.thumbnail,
+        thumbnailFallbacks = resolvedNext.thumbnailFallbacks,
         overview = resolvedNext.overview,
         released = resolvedNext.released,
         hasAired = hasAired,
@@ -346,6 +349,7 @@ private fun PlayerRuntimeController.mixNextEpisodeInfo(): NextEpisodeInfo? {
         episode = next.episode ?: 0,
         title = next.title,
         thumbnail = next.thumbnail,
+        thumbnailFallbacks = playerEpisodeArt[next.videoId].orEmpty(),
         overview = null,
         released = null,
         hasAired = true,

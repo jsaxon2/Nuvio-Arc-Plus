@@ -185,7 +185,8 @@ class MetaDetailsViewModel @Inject constructor(
     private val addonRepository: com.nuvio.tv.domain.repository.AddonRepository,
     private val calendarComingUp: com.nuvio.tv.ui.screens.home.CalendarComingUpSource,
     private val screensaverController: com.nuvio.tv.core.player.ScreensaverController,
-    private val localizedTitleLookup: com.nuvio.tv.core.tmdb.LocalizedTitleLookup
+    private val localizedTitleLookup: com.nuvio.tv.core.tmdb.LocalizedTitleLookup,
+    private val episodeArtFallbacks: com.nuvio.tv.core.tmdb.EpisodeArtFallbacks
 ) : ViewModel() {
     private val traceSetup = com.nuvio.tv.core.performance.DetailEntryTrace.mark("viewmodel_setup")
     private val itemId: String = savedStateHandle["itemId"] ?: ""
@@ -2377,8 +2378,7 @@ class MetaDetailsViewModel @Inject constructor(
                 "MetaTiming",
                 "META_EPISODES ms=${android.os.SystemClock.elapsedRealtime() - t0} count=${episodeMap.size}"
             )
-            if (episodeMap.isEmpty()) return@launch
-            _uiState.update { state ->
+            if (episodeMap.isNotEmpty()) _uiState.update { state ->
                 // applyMeta publishes meta microseconds after enrichMeta returns,
                 // seconds before this fetch completes, so meta is set here. If it
                 // somehow is not, skip rather than resurrect a stale meta.
@@ -2389,6 +2389,32 @@ class MetaDetailsViewModel @Inject constructor(
                     episodesForSeason = getEpisodesForSeason(enrichedMeta, state.selectedSeason)
                 )
             }
+            mergeEpisodeArtFallbacks(tmdbId)
+        }
+    }
+
+    /** Fork: backup pictures (TVmaze, then a show backdrop) for episodes TMDB and the add-on have no still for. */
+    private suspend fun mergeEpisodeArtFallbacks(tmdbId: String) {
+        // TVmaze's stills always; the show's scenes only with the setting on.
+        val withScenes = layoutPreferenceDataStore.episodeArtBackups.first()
+        val meta = _uiState.value.meta ?: return
+        val imdb = meta.imdbId ?: meta.id.takeIf { it.startsWith("tt") }
+        val backups = try {
+            withContext(Dispatchers.IO) {
+                episodeArtFallbacks.forEpisodes(imdb, tmdbId.toIntOrNull(), meta.videos, withScenes)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyMap()
+        }
+        if (backups.isEmpty()) return
+        _uiState.update { state ->
+            val current = state.meta ?: return@update state
+            val withArt = current.copy(videos = current.videos.map { v ->
+                backups[v.id]?.let { v.copy(thumbnailFallbacks = it) } ?: v
+            })
+            state.copy(meta = withArt, episodesForSeason = getEpisodesForSeason(withArt, state.selectedSeason))
         }
     }
 

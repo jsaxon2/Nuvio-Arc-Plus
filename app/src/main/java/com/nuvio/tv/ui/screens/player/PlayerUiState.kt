@@ -384,6 +384,8 @@ data class NextEpisodeInfo(
     val overview: String?,
     val released: String?,
     val hasAired: Boolean,
+    /** Fork: TVmaze's picture, then a scene from the show, for an episode without its own. */
+    val thumbnailFallbacks: List<String> = emptyList(),
     val available: Boolean? = null,
     val unairedMessage: String?,
     val isOtherType: Boolean = false,

@@ -48,6 +48,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -1002,9 +1003,15 @@ private fun EpisodeCard(
     val progressBgColor = remember { Color.Black.copy(alpha = 0.45f) }
     val progressFillColor = NuvioTheme.colors.Secondary
     val notStartedBadgeColor = remember(textSecondary) { textSecondary.copy(alpha = 0.9f) }
-    val thumbnailRequest = remember(context, episode.thumbnail, thumbnailWidthPx, thumbnailHeightPx, shouldBlur) {
+    // Fork: the still, then its backups (TVmaze, a show backdrop) as each one is missing or fails to load.
+    val stillChoices = remember(episode.thumbnail, episode.thumbnailFallbacks) {
+        (listOfNotNull(episode.thumbnail?.takeIf { it.isNotBlank() }) + episode.thumbnailFallbacks).distinct()
+    }
+    var stillChoice by remember(stillChoices) { mutableIntStateOf(0) }
+    val onStillError: () -> Unit = { if (stillChoice < stillChoices.lastIndex) stillChoice++ }
+    val thumbnailRequest = remember(context, stillChoices, stillChoice, thumbnailWidthPx, thumbnailHeightPx, shouldBlur) {
         ImageRequest.Builder(context)
-            .data(episode.thumbnail)
+            .data(stillChoices.getOrNull(stillChoice))
             .crossfade(true)
             .size(width = thumbnailWidthPx, height = thumbnailHeightPx)
             .apply {
@@ -1103,7 +1110,7 @@ private fun EpisodeCard(
                         onSuccess = {
                             if (it.result.image.isOpaqueBitmap()) stillScope.launch { delay(EPISODE_STILL_FADE_MS); stillCovers.value = true }
                         },
-                        onError = { stillCovers.value = false })
+                        onError = { stillCovers.value = false; onStillError() })
                     if (showCompletedBadge) Row(Modifier.align(Alignment.TopEnd).padding(8.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (showRewatchBadge) RewatchMarker(size = 24.dp, iconSize = 18.dp)
@@ -1189,7 +1196,8 @@ private fun EpisodeCard(
                 contentScale = ContentScale.Crop,
                 placeholder = bgPainter,
                 error = bgPainter,
-                fallback = bgPainter
+                fallback = bgPainter,
+                onError = { onStillError() }
             )
 
             Column(

@@ -67,5 +67,7 @@ data class TvMazeEpisodeDto(
     @Json(name = "airdate") val airdate: String? = null,
     @Json(name = "airtime") val airtime: String? = null,
     @Json(name = "airstamp") val airstamp: String? = null,
-    @Json(name = "runtime") val runtime: Int? = null
+    @Json(name = "runtime") val runtime: Int? = null,
+    /** Fork: the episode's still, a backup where TMDB and the add-on have none. */
+    @Json(name = "image") val image: TvMazeImageDto? = null
 )

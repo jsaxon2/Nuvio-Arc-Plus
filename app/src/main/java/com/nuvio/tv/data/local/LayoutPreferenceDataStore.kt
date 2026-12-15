@@ -132,6 +132,7 @@ class LayoutPreferenceDataStore @Inject constructor(
     private val cardDepthCastEnabledKey = booleanPreferencesKey("card_depth_cast_enabled")
     private val cardDepthTrailersEnabledKey = booleanPreferencesKey("card_depth_trailers_enabled")
     private val blurUnwatchedEpisodesKey = booleanPreferencesKey("blur_unwatched_episodes")
+    private val episodeArtBackupsKey = booleanPreferencesKey("episode_art_backups")
     private val detailSeasonPostersEnabledKey = booleanPreferencesKey("detail_season_posters_enabled")
     private val randomEpisodeEnabledKey = booleanPreferencesKey("random_episode_enabled")
     private val recentlyWatchedSimklEnabledKey = booleanPreferencesKey("recently_watched_simkl_enabled")
@@ -394,6 +395,11 @@ class LayoutPreferenceDataStore @Inject constructor(
             castEnabled = prefs[cardDepthCastEnabledKey] ?: true,
             trailersEnabled = prefs[cardDepthTrailersEnabledKey] ?: true
         )
+    }
+
+    /** Fork: episodes TMDB and TVmaze have no still for get a show backdrop; off leaves them blank. */
+    val episodeArtBackups: Flow<Boolean> = profileFlow { prefs ->
+        prefs[episodeArtBackupsKey] ?: true
     }
 
     val blurUnwatchedEpisodes: Flow<Boolean> = profileFlow { prefs ->
@@ -894,6 +900,12 @@ class LayoutPreferenceDataStore @Inject constructor(
             prefs.remove(cardDepthEpisodeCardsEnabledKey)
             prefs.remove(cardDepthCastEnabledKey)
             prefs.remove(cardDepthTrailersEnabledKey)
+        }
+    }
+
+    suspend fun setEpisodeArtBackups(enabled: Boolean) {
+        store().edit { prefs ->
+            prefs[episodeArtBackupsKey] = enabled
         }
     }
 

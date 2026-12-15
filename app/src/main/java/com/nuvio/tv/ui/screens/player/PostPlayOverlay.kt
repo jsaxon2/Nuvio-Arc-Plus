@@ -249,6 +249,7 @@ private fun UpNextCard(
     ) {
         NextEpisodeThumbnail(
             thumbnail = nextEpisode.thumbnail,
+            fallbacks = nextEpisode.thumbnailFallbacks,
             contentDescription = stringResource(R.string.cd_next_episode_thumbnail),
             blurred = blurUnwatchedEpisodes,
             width = if (v2) 144.dp else 160.dp,
@@ -396,6 +397,7 @@ private fun AutoPlayBody(
     ) {
         NextEpisodeThumbnail(
             thumbnail = nextEpisode.thumbnail,
+            fallbacks = nextEpisode.thumbnailFallbacks,
             contentDescription = stringResource(R.string.cd_next_episode_thumbnail),
             blurred = blurUnwatchedEpisodes,
         )
@@ -484,9 +486,10 @@ private fun StillWatchingBody(
         modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (nextEpisode.thumbnail != null) {
+        if (nextEpisode.thumbnail != null || nextEpisode.thumbnailFallbacks.isNotEmpty()) {
             NextEpisodeThumbnail(
                 thumbnail = nextEpisode.thumbnail,
+                fallbacks = nextEpisode.thumbnailFallbacks,
                 contentDescription = stringResource(R.string.cd_next_episode_thumbnail),
                 blurred = blurUnwatchedEpisodes,
             )
@@ -583,9 +586,10 @@ private fun V2StillWatchingCard(
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (nextEpisode.thumbnail != null) {
+        if (nextEpisode.thumbnail != null || nextEpisode.thumbnailFallbacks.isNotEmpty()) {
             NextEpisodeThumbnail(
                 thumbnail = nextEpisode.thumbnail,
+                fallbacks = nextEpisode.thumbnailFallbacks,
                 contentDescription = stringResource(R.string.cd_next_episode_thumbnail),
                 blurred = blurUnwatchedEpisodes,
                 width = 144.dp,
@@ -752,6 +756,7 @@ private fun V2UpNextButton(
 @Composable
 private fun NextEpisodeThumbnail(
     thumbnail: String?,
+    fallbacks: List<String> = emptyList(),
     contentDescription: String?,
     blurred: Boolean,
     modifier: Modifier = Modifier,
@@ -760,9 +765,15 @@ private fun NextEpisodeThumbnail(
     corner: androidx.compose.ui.unit.Dp = 9.dp,
 ) {
     val context = LocalContext.current
-    val imageRequest = remember(context, thumbnail, blurred) {
+    // Fork: TVmaze's picture, then a scene from the show, when the episode's own is missing or broken.
+    val choices = remember(thumbnail, fallbacks) {
+        (listOfNotNull(thumbnail?.takeIf { it.isNotBlank() }) + fallbacks).distinct()
+    }
+    var choice by remember(choices) { mutableStateOf(0) }
+    val shown = choices.getOrNull(choice)
+    val imageRequest = remember(context, shown, blurred) {
         ImageRequest.Builder(context)
-            .data(thumbnail)
+            .data(shown)
             .crossfade(true)
             .apply {
                 if (blurred) transformations(BlurTransformation())
@@ -779,6 +790,7 @@ private fun NextEpisodeThumbnail(
             contentDescription = contentDescription,
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop,
+            onError = { if (choice < choices.size - 1) choice++ },
         )
         Box(
             modifier = Modifier

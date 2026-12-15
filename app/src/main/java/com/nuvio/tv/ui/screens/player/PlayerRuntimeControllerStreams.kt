@@ -1432,6 +1432,7 @@ internal fun PlayerRuntimeController.loadEpisodesIfNeeded() {
         ) {
             is NetworkResult.Success -> {
                 val allEpisodes = episodesWithoutRepeats(result.data.videos, currentVideoId)
+                    .withEpisodeArt(playerEpisodeArt)
                     .sortedWith(
                         compareBy<Video> { it.season ?: Int.MAX_VALUE }
                             .thenBy { it.episode ?: Int.MAX_VALUE }

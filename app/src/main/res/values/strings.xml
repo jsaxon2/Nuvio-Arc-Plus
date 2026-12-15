@@ -1361,6 +1361,8 @@
     <string name="layout_season_posters_sub">Show seasons as posters instead of text tabs when available.</string>
     <string name="layout_blur_unwatched">Blur unwatched episodes</string>
     <string name="layout_blur_unwatched_sub">Blur episode thumbnails until watched to avoid spoilers.</string>
+    <string name="layout_episode_art_backups">Show a scene for missing episode images</string>
+    <string name="layout_episode_art_backups_sub">When no episode image is found (TMDB, then TVmaze), show a scene from the show. Off leaves it blank.</string>
     <string name="layout_episode_options_overlay">Episode options overlay</string>
     <string name="layout_episode_options_overlay_sub">Choose the appearance shown when holding an episode.</string>
     <string name="layout_episode_options_overlay_none">None</string>
