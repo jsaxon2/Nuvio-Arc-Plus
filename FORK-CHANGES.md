@@ -105,7 +105,17 @@ tube. Unit tests are included where the logic is testable; the commit messages e
   comes off the buffer cap already in effect (memory pressure had capped it below budget minus 150, freeing
   nothing), and a picture swap holds back just before its decode is tried again with the same floors as the gate
   before it (against the stricter floor every fetched picture was dropped, unlogged). The stats screen's
-  Thumbnails line shows the copy's progress, "(unconfirmed)" until the picture check confirms it.
+  Thumbnails line shows the copy's progress on one line (`1m 100% · 10s 32% · copy 42%? · running`, "?" until
+  the picture check confirms it).
+- **Thumbnail copies remember what fitted**: per title, the copies (by file size) that fitted or were another cut
+  are kept (200 entries at most), so a film opened again tries the one that fitted first. A copy starts whenever
+  a 10 s slot is missing, not only the minute grid. Copies turned down for their length (known in a second) don't
+  count toward the 4 opens (up to 4 of them). Once a title's 3 TorBox adds are spent, the rest are skipped without
+  counting against the source; an add TorBox gave no link to doesn't count (5 at most). A source's penalty is
+  capped at 2 (one pass had put 46.6 on Torrentio's TorBox copies, ranking them last for a month).
+- **Auto-play waits for the full list when the early one has no pick**: the details page's early search is cut at
+  4 s; on a busy box it could hold only PenguPlay (not on the auto-play list), and playing then opened the source
+  list a second before Torrentio, Nuvio and Instant arrived. Auto-play now waits for them.
 - **Release notes after an update**: the first start after any update (installed by the user, not only by the idle
   job) shows the "updated" banner once, with the installed version's notes read from its GitHub release (the idle
   job's notice used to show none). Settings > About > What's new opens those notes at any time.

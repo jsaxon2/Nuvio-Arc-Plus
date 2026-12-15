@@ -357,6 +357,9 @@ internal class ThumbnailCopySources(
         }
     }
 
+    override fun notOpenable(offer: CopyOffer): String? =
+        if (offer.kind == CopyKind.TORBOX_ADD) debrid.limits.refusal(title) else null
+
     override suspend fun open(offer: CopyOffer): CopyLink? {
         val stream = byId[offer.id] ?: return null
         return when (offer.kind) {

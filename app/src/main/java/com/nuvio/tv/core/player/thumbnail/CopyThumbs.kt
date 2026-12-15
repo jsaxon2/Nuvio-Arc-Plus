@@ -53,6 +53,12 @@ internal interface CopySources {
      */
     suspend fun open(offer: CopyOffer): CopyLink?
 
+    /**
+     * Fork: why [offer] cannot be opened now whatever its source, or null. A TorBox copy that needs adding after this
+     * title's adds ran out was tried anyway, ~50 a second, each "no link" counted against Torrentio's copies.
+     */
+    fun notOpenable(offer: CopyOffer): String? = null
+
     /** Whether [offer]'s server is known to send many keyframes in one request; null when not known. */
     fun multiRange(offer: CopyOffer): Boolean? = null
 }
@@ -213,6 +219,8 @@ internal class CopyPass(
         const val LIST_POLL_MS = 250L
         const val OPEN_TIMEOUT_MS = 45_000L
         const val MAX_OPENS = 4
+        /** Fork: copies turned down for their length (another cut) that do not count toward [MAX_OPENS]. */
+        const val MAX_CUT_MISSES = 4
         const val MAX_BYTES = 200L * 1024 * 1024
         const val READY_PICTURES = 12
         /** Behind the generating screen the copy's pictures show from this many on: an empty screen waits for nothing. */
@@ -298,7 +306,9 @@ internal class CopyPass(
     @Volatile var statsSlots = 0
         private set
     /** Fork, for the stats screen: the picture check has confirmed the copy being made. */
-    val statsConfirmed: Boolean get() = currentKey != null && confirmedKey == currentKey
+    val statsConfirmed: Boolean get() = currentKey?.let { k ->
+        confirmedKey == k || runCatching { own.store.verdictOn(k) }.getOrNull() == true   // same edit: no check needed
+    } ?: false
     /** Own slots the current copy has no picture close enough for: the title's own pass makes them meanwhile. */
     @Volatile var ownOnlySlots: Set<Int> = emptySet()
         private set
@@ -325,6 +335,12 @@ internal class CopyPass(
     @Volatile private var stopping = false
     @Volatile private var rejectedKey: String? = null
     @Volatile private var confirmedKey: String? = null
+    /** Fork: the file length of the copy being tried, for [CopyFits]. */
+    @Volatile private var triedLength = -1L
+
+    private fun noteFit(fileLength: Long, fits: Boolean) {
+        runCatching { CopyFitsStore.app(context).note(own.identity, fileLength, fits) }
+    }
     @Volatile private var undecidedKey: String? = null
     @Volatile private var verdictWhy = ""
     @Volatile private var requestStartAt = 0L
@@ -376,6 +392,7 @@ internal class CopyPass(
         if (key != currentKey) return
         verdictWhy = why
         rejectedKey = key
+        noteFit(triedLength, false)
         reader?.cancel()
     }
 
@@ -422,10 +439,13 @@ internal class CopyPass(
                 ?: (if (fourK) CopyChoice.fourKCopyRejection(o, offers.playing, sources.multiRange(o)) else null)
                 ?: (if (own.lighterOnly) CopyFirst.notLighter(o, own.fileLength, own.durationMs) else null)
         val book = runCatching { CopySourceBooks.app(context) }.getOrNull()
+        val fitsBook = runCatching { CopyFitsStore.app(context) }.getOrNull()
         var checks = 0
         var opens = 0
         // The same file is often listed by several add-ons: once turned down, its other listings are not opened.
         val refused = ArrayList<CopyOffer>()
+        val notOpenableSaid = HashSet<String>()
+        var cutMisses = 0
         fun alreadyTurnedDown(o: CopyOffer): Boolean {
             val same = refused.firstOrNull { CopyFirst.sameFile(it, o) } ?: return false
             Log.i(TAG, "not tried: ${o.label} - the same file as ${same.label}, already turned down")
@@ -434,6 +454,10 @@ internal class CopyPass(
 
         /** Opens and tries [offer]; true when the pass ended with it. */
         suspend fun attempt(offer: CopyOffer): Boolean {
+            sources.notOpenable(offer)?.let { why ->
+                if (notOpenableSaid.add(why)) Log.i(TAG, "not tried: copies that need ${offer.kind.name.lowercase()} - $why")
+                return false
+            }
             val openStart = SystemClock.elapsedRealtime()
             var opened: CopyLink? = null
             val link = runCatching { withTimeoutOrNull(OPEN_TIMEOUT_MS) {
@@ -468,6 +492,7 @@ internal class CopyPass(
             if (outcome == Outcome.REJECTED || (outcome == Outcome.UNUSABLE && CopyFirst.turnsDownTheFile(unusableWhy))) {
                 refused += offer
             }
+            if (outcome == Outcome.UNUSABLE && unusableWhy?.startsWith("length ") == true) cutMisses++
             if (outcome == Outcome.UNUSABLE && unusableWhy?.endsWith("not the film") == true) {
                 learn(book, offer, CopySourceBook.WRONG, "a sample or another file, not the film")
             }
@@ -475,6 +500,7 @@ internal class CopyPass(
                 Outcome.FILLED -> when (awaitVerdict()) {
                     Outcome.FILLED -> {
                         runCatching { book?.cleared(offer) }
+                        noteFit(triedLength, true)
                         end(State.DONE, "${offer.label}: confirmed by pictures")
                         return true
                     }
@@ -542,8 +568,10 @@ internal class CopyPass(
                 }
             }
             if (reasons.isNotEmpty()) Log.i(TAG, "not used: " + CopyChoice.reasonTally(reasons))
-            return CopyChoice.order(usable.filter { o -> firstOffer == null || !CopyFirst.sameOffer(o, firstOffer) },
+            val ordered = CopyChoice.order(usable.filter { o -> firstOffer == null || !CopyFirst.sameOffer(o, firstOffer) },
                 own.usenet, own.durationMs, own.awayServer, penalised = { book?.penalised(it) == true }) { sources.multiRange(it) }
+            // Fork: the copy that fitted this title before first, the ones that did not last.
+            return fitsBook?.let { f -> runCatching { f.reorder(own.identity, ordered) }.getOrNull() } ?: ordered
         }
         var ranked = rank(offers)
         // Fork: the list can be read when the first add-on answers (playback resumed from Continue watching loads it
@@ -562,7 +590,8 @@ internal class CopyPass(
         else Log.i(TAG, "${ranked.size} ${if (first != null) "other " else ""}possible copies${sincePick()}, in order: " +
             ranked.take(5).joinToString("; ") { describe(it) })
         for (offer in ranked) {
-            if (stopping || checks >= CopyChoice.MAX_TRIES || opens >= MAX_OPENS) break
+            // Fork: a copy turned down for its length is known in a second: up to MAX_CUT_MISSES of those do not count.
+            if (stopping || checks >= CopyChoice.MAX_TRIES || opens - minOf(cutMisses, MAX_CUT_MISSES) >= MAX_OPENS) break
             if (alreadyTurnedDown(offer)) continue
             if (attempt(offer)) return
         }
@@ -682,6 +711,7 @@ internal class CopyPass(
             val head = pre?.head ?: linkHead ?: request(host) { r.read(0, MkvIndexReader.HEAD_BYTES) }
             val headMs = pre?.headMs ?: if (linkHead != null) 0L else SystemClock.elapsedRealtime() - t0
             val fileLength = r.totalLength
+            triedLength = fileLength
             ledgerUrl = r.resolvedUrl
             if (laneCap < Int.MAX_VALUE) ConnectionLedger.app.capThumbnails(r.resolvedUrl, laneCap)
             // A Usenet title may borrow the same release from elsewhere, never through another Usenet stream.
@@ -706,7 +736,10 @@ internal class CopyPass(
             if (copyMs in 1 until NOT_A_FILM_MS && own.durationMs >= NOT_A_FILM_MS) {
                 throw Unusable("only ${copyMs / 1000} s long, not the film")
             }
-            if (ratio == null && !shiftable) throw Unusable("length ${copyMs / 1000} s against ${own.durationMs / 1000} s")
+            if (ratio == null && !shiftable) {
+                noteFit(fileLength, false)
+                throw Unusable("length ${copyMs / 1000} s against ${own.durationMs / 1000} s")
+            }
             if (copyMs in otherCuts) throw Unusable("length ${copyMs / 1000} s, the cut of a copy already turned down")
             val tier = MemoryGovernor.tierFor(video.width, video.height)
             val fourKCopy = tier == DecodeTier.SW_4K && own.maxHeight >= CopyChoice.FOUR_K && offer.height == CopyChoice.FOUR_K
@@ -747,6 +780,7 @@ internal class CopyPass(
             val shift = lineUpShift
             if (own.store.verdictOn(key) == null && shift != null && ReleaseMatch.provesSameEdit(shift)) {
                 own.store.noteVerdict(key, true)
+                noteFit(fileLength, true)
                 Log.i(TAG, "${offer.label}: ${shift.pairs} keyframes on the same frame - the same edit, no picture check")
             }
             if (ThumbStore.isBusy(key)) throw Unusable("another pass is writing its thumbnails")

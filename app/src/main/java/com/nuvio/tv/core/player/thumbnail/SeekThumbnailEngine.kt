@@ -3838,7 +3838,9 @@ object SeekThumbnails {
                 return
             }
             copyTried = true
-            if (st.isMemoryOnly || coverageStored(st)) return
+            // Fork: a copy fills every 10 s slot, not only the minute grid a small box's own 4K pass stops at: with the
+            // minute grid stored (from an earlier copy) the copy never started again and 10 s stayed at 32 %.
+            if (st.isMemoryOnly || slotKeyframe.indices.none { needs(st, it) }) return
             if (adopted) {
                 Log.i(COPY_TAG, if (borrow?.confirmed == true) "reuse: the release confirmed earlier is in our store - " +
                     "the copy carries on making the rest" else "reuse: another release's thumbnails wait for 4K pictures " +
@@ -4845,16 +4847,18 @@ object SeekThumbnails {
                     if (st.has(slot.toLong() * SPACING_MS * 1000L)) fineDone++
                 }
             }
-            fun pct(done: Int, total: Int) = "${(done * 100L / total).coerceIn(0L, 100L)} %"
+            fun pct(done: Int, total: Int) = "${(done * 100L / total).coerceIn(0L, 100L)}%"
             val total = latticeTotal
             val amount = buildList {
-                if (total > 0) add("every min ${pct(latticeDone, total)}")
-                if (fineTotal > 0) add("every ${SPACING_MS / 1000} s ${pct(fineDone, fineTotal)}")
+                // Fork: short enough for one line on the stats screen.
+                if (total > 0) add("1m ${pct(latticeDone, total)}")
+                if (fineTotal > 0) add("${SPACING_MS / 1000}s ${pct(fineDone, fineTotal)}")
                 if (isEmpty()) add("${runCatching { st?.slots()?.size }.getOrNull() ?: 0} stored")
                 // Fork: a copy's pictures are kept apart until the picture check confirms them (on a small box only
                 // while paused), so the percentages above stayed at 0 while it made hundreds.
                 copy?.takeIf { it.statsSlots > 0 }?.let { c ->
-                    add("copy ${pct(c.statsStored, c.statsSlots)}${if (c.statsConfirmed) "" else " (unconfirmed)"}")
+                    // "?": not yet confirmed by the picture check.
+                    add("copy ${pct(c.statsStored, c.statsSlots)}${if (c.statsConfirmed) "" else "?"}")
                 }
             }.joinToString(" · ")
             val state = when {
