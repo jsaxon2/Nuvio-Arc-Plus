@@ -1129,6 +1129,8 @@ class StreamScreenViewModel @Inject constructor(
             var autoSelectTriggered = false
             var timeoutElapsed = false
             var heldAtEnd = false
+            // Fork: a prefetch cut short with nothing auto-play may pick waits for the full list instead.
+            var heldForFill = false
             var debridPreparationLaunched = false
             val isUnlimitedTimeout = playerSettings.streamAutoPlayTimeoutSeconds == PlayerSettings.STREAM_AUTOPLAY_TIMEOUT_UNLIMITED
 
@@ -1314,8 +1316,19 @@ class StreamScreenViewModel @Inject constructor(
                     contentType, videoId, season, episode
                 )
                 if (!cutShort) usenetAnswered.value = true else noteUsenet(lastSuccessData)
+                // Fork: a prefetch cut short at its cap (a busy box, add-ons answered but not yet emitted) can hold
+                // only sources auto-play may not pick (PenguPlay alone): picking then opened the source list a
+                // second before Torrentio, Nuvio and Instant arrived. Auto-play waits for the full list instead.
+                heldForFill = !autoSelectTriggered && cutShort && directAutoPlayFlowEnabledForSession &&
+                    _uiState.value.sourceChips.any { it.status == SourceChipStatus.LOADING } &&
+                    AutoPlaySelection.select(
+                        streams = lastSuccessData.orEmpty().flatMap { it.streams },
+                        inputs = autoPlayInputs,
+                        debridStreamPreferences = latestDebridStreamPreferences,
+                    ) == null
+                if (heldForFill) Log.i(TAG, "AUTO_PLAY_HOLD the early list (cut short) has nothing to pick - waiting for the rest")
                 // A prefetch cut short at its cap can end before Usenet answered; the timeout below picks then.
-                heldAtEnd = !autoSelectTriggered && cutShort && holdingForUsenet()
+                heldAtEnd = !autoSelectTriggered && cutShort && (holdingForUsenet() || heldForFill)
                 // All addons finished — run auto-select if not yet triggered
                 if (!autoSelectTriggered && !heldAtEnd) {
                     autoSelectTriggered = true
@@ -1347,6 +1360,24 @@ class StreamScreenViewModel @Inject constructor(
                             }
                         }
                         usenetAnswered.value = true
+                        if (heldForFill && !autoSelectTriggered) {
+                            heldForFill = false
+                            autoSelectTriggered = true
+                            (filled ?: lastSuccessData)?.let { applySuccess(it, isAllLoaded = true) }
+                            Log.i(TAG, "AUTO_PLAY_HOLD full list in, picked=$resolvedAutoPlayTarget")
+                            if (directAutoPlayFlowEnabledForSession && !resolvedAutoPlayTarget) {
+                                directAutoPlayFlowEnabledForSession = false
+                                updateUiStateIfChanged {
+                                    it.copy(
+                                        isLoading = false,
+                                        isDirectAutoPlayFlow = false,
+                                        showDirectAutoPlayOverlay = false,
+                                        directAutoPlayMessage = null
+                                    )
+                                }
+                                externalPlaybackTracker.releaseAutoNextOverlay(forceRelease = true)
+                            }
+                        }
                         filled?.let { handOverToPlayer(it) }
                         markRemainingSourceChipsAsError()
                         copyListReady()
@@ -1394,13 +1425,13 @@ class StreamScreenViewModel @Inject constructor(
             timeoutElapsed = true
             val directDebridLoadedByTimeout = !directDebridAvailable ||
                 lastSuccessData?.any { it.addonName in directDebridSourceNames } == true
-            if (!autoSelectTriggered && lastSuccessData != null && directDebridLoadedByTimeout) {
+            if (!autoSelectTriggered && !heldForFill && lastSuccessData != null && directDebridLoadedByTimeout) {
                 applySuccess(lastSuccessData, isAllLoaded = true)
                 if (resolvedAutoPlayTarget) {
                     autoSelectTriggered = true
                 }
             }
-            if (heldAtEnd && !autoSelectTriggered) {
+            if (heldAtEnd && !heldForFill && !autoSelectTriggered) {
                 autoSelectTriggered = true
                 if (directAutoPlayFlowEnabledForSession && !resolvedAutoPlayTarget) {
                     directAutoPlayFlowEnabledForSession = false
