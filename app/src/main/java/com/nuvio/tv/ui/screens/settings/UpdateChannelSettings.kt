@@ -60,6 +60,20 @@ internal fun UpdateChannelSettings(initialFocusRequester: FocusRequester?, modif
         }
     }
 
+    // Fork: the installed version's release notes, at any time.
+    SettingsActionRow(
+        title = stringResource(R.string.about_whats_new),
+        subtitle = stringResource(R.string.about_whats_new_subtitle, com.nuvio.tv.BuildConfig.VERSION_NAME),
+        onClick = { viewModel.showInstalledReleaseNotes() }
+    )
+    val installedNotes = state.installedNotes
+    if (state.showInstalledNotes && installedNotes != null) {
+        com.nuvio.tv.updater.ui.UpdateReleaseNotesDialog(
+            update = installedNotes,
+            onDismiss = { viewModel.dismissInstalledReleaseNotes() }
+        )
+    }
+
     SettingsActionRow(
         title = stringResource(R.string.about_check_updates),
         subtitle = stringResource(R.string.about_check_updates_subtitle),

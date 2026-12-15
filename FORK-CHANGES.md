@@ -96,6 +96,9 @@ tube. Unit tests are included where the logic is testable; the commit messages e
   under its address-space ceiling and gives back 150 MB of memory (the copy then uses the funded memory floors), and
   the copy's small decoder (up to 1080p) may open above the buffer's ceiling, short of the 300 MB hard spare. The
   buffer grows back a minute after the copy stops asking.
+- **Release notes after an update**: the first start after any update (installed by the user, not only by the idle
+  job) shows the "updated" banner once, with the installed version's notes read from its GitHub release (the idle
+  job's notice used to show none). Settings > About > What's new opens those notes at any time.
 - **Thumbnails on the stats screen** (Video): "every min 98 % · every 10 s 14 % · running" - the minute grid the
   pass fills first, then every slot, and whether pictures are being made now (running, idle, done, stopped).
 - **Frame rate matching for movies only** (Playback > Video > Auto frame rate & resolution > Movies only): with

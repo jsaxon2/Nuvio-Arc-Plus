@@ -25,6 +25,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val TAG = "UpdateInstall"
+/** Fork: an update this recent (by the package dates) is the one the "updated" banner reports. */
+private const val JUST_UPDATED_MS = 24L * 60 * 60 * 1000
 
 data class UpdateUiState(
     val isChecking: Boolean = false,
@@ -47,7 +49,12 @@ data class UpdateUiState(
     /** Asks before the first optimized install since the setting was turned on, as the app closes with nothing on screen. */
     val showOptimizedInstallNotice: Boolean = false,
     /** Release installed automatically since the last launch, shown in the banner until dismissed. */
-    val installedUpdate: AppUpdate? = null
+    val installedUpdate: AppUpdate? = null,
+    /** Fork: [installedUpdate] was installed by the idle job (false: the user installed it). */
+    val installedAutomatically: Boolean = true,
+    /** Fork: Settings > About > What's new: the installed version's release, once loaded. */
+    val installedNotes: AppUpdate? = null,
+    val showInstalledNotes: Boolean = false,
 )
 
 @HiltViewModel
@@ -79,6 +86,7 @@ class UpdateViewModel @Inject constructor(
             }
             downloadStore.clearIfInstalled()
             consumeAutoInstalledUpdate()
+            noteInstalledVersion()
             syncBackgroundJobs()
             if (enabled && !BuildConfig.IS_DEBUG_BUILD) {
                 checkForUpdates(force = false, showNoUpdateFeedback = false)
@@ -371,6 +379,77 @@ class UpdateViewModel @Inject constructor(
             .onFailure { error -> Log.w(TAG, "System installer failed", error) }
     }
 
+    /**
+     * Fork: the first start after any update shows the "updated" banner once (the idle job's own notice already does
+     * for its installs), and the banner's notes come from the installed version's release.
+     */
+    private suspend fun noteInstalledVersion() {
+        val now = BuildConfig.VERSION_CODE.toLong()
+        val last = try { updatePreferences.lastSeenVersionCode.first() } catch (_: java.io.IOException) { now }
+        if (last != now) {
+            try { updatePreferences.setLastSeenVersionCode(now) } catch (_: java.io.IOException) { }
+        }
+        val updated = when {
+            last == null -> justUpdatedByPackage()
+            else -> now > last
+        }
+        if (!updated) return
+        if (_uiState.value.installedUpdate == null) {
+            if (!_uiState.value.updateBannerEnabled) return
+            val installed = AppUpdate(
+                tag = BuildConfig.VERSION_NAME, title = BuildConfig.VERSION_NAME, notes = "", releaseUrl = null,
+                assetName = "", assetUrl = "", assetSizeBytes = null, versionCode = now
+            )
+            _uiState.update { it.copy(installedUpdate = installed, installedAutomatically = false, showBanner = true) }
+        }
+        fillInstalledNotes()
+    }
+
+    /** Fork: first start of this feature: an update when the package was replaced since it was first installed. */
+    private fun justUpdatedByPackage(): Boolean = runCatching {
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        info.lastUpdateTime > info.firstInstallTime + 60_000L &&
+            System.currentTimeMillis() - info.lastUpdateTime < JUST_UPDATED_MS
+    }.getOrDefault(false)
+
+    /** Fork: the "updated" banner's notes, read from the installed version's release. */
+    private suspend fun fillInstalledNotes() {
+        val tag = _uiState.value.installedUpdate?.tag ?: return
+        val release = loadInstalledRelease() ?: return
+        _uiState.update { state ->
+            val shown = state.installedUpdate
+            if (shown == null || shown.tag != tag) state
+            else state.copy(installedUpdate = shown.copy(title = release.title, notes = release.notes, releaseUrl = release.releaseUrl))
+        }
+    }
+
+    private suspend fun loadInstalledRelease(): AppUpdate? {
+        _uiState.value.installedNotes?.takeIf { it.notes.isNotBlank() }?.let { return it }
+        val release = updateRepository.getRelease(BuildConfig.VERSION_NAME).getOrNull() ?: return null
+        _uiState.update { it.copy(installedNotes = release) }
+        return release
+    }
+
+    /** Fork: Settings > About > What's new: the installed version's release notes. */
+    fun showInstalledReleaseNotes() {
+        viewModelScope.launch {
+            val release = loadInstalledRelease() ?: AppUpdate(
+                tag = BuildConfig.VERSION_NAME, title = BuildConfig.VERSION_NAME,
+                notes = context.getString(R.string.about_whats_new_failed), releaseUrl = null,
+                assetName = "", assetUrl = "", assetSizeBytes = null
+            )
+            _uiState.update { it.copy(installedNotes = release, showInstalledNotes = true) }
+        }
+    }
+
+    fun dismissInstalledReleaseNotes() {
+        _uiState.update { state ->
+            // A failed load is tried again next time.
+            val keep = state.installedNotes?.takeIf { it.notes != context.getString(R.string.about_whats_new_failed) }
+            state.copy(showInstalledNotes = false, installedNotes = keep)
+        }
+    }
+
     // Shows the "updated" banner once after the idle job installed a release, then forgets it.
     private suspend fun consumeAutoInstalledUpdate() {
         val tag = updatePreferences.autoInstalledTag.first() ?: return
@@ -390,7 +469,7 @@ class UpdateViewModel @Inject constructor(
             assetUrl = "",
             assetSizeBytes = null
         )
-        _uiState.update { it.copy(installedUpdate = installed, showBanner = true) }
+        _uiState.update { it.copy(installedUpdate = installed, installedAutomatically = true, showBanner = true) }
     }
 
     fun setAutoInstallNoticeEnabled(enabled: Boolean) {

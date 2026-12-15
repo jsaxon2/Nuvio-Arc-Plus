@@ -3101,6 +3101,10 @@
     <string name="update_ready_closes">Download complete. The app closes while the update installs, which can take a minute. Open it again afterwards.</string>
     <string name="update_ready_closes_and_reopens">Download complete. The app closes while the update installs and opens again by itself, which can take a minute.</string>
     <string name="update_installed_automatically">Updated automatically while the device was idle</string>
+    <string name="update_installed_by_user">Update installed - see what\'s new</string>
+    <string name="about_whats_new">What\'s new</string>
+    <string name="about_whats_new_subtitle">Release notes for %1$s</string>
+    <string name="about_whats_new_failed">Couldn\'t load the release notes. Check the connection and try again.</string>
     <string name="update_up_to_date">System is up to date. Latest changes:</string>
     <string name="update_close">Close</string>
     <string name="update_open_settings">Open Settings</string>

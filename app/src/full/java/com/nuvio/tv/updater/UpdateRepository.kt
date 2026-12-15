@@ -39,10 +39,7 @@ class UpdateRepository @Inject constructor(private val gitHubReleaseApi: GitHubR
         val (dto, asset) = selected
         Result.success(AppUpdate(
             tag = dto.tagName!!, title = dto.name?.takeIf { it.isNotBlank() } ?: dto.tagName,
-            // Fork: releases written on GitHub's website use CRLF line ends, which the Markdown renderer doesn't
-            // read as line breaks; the notes then showed as one paragraph without headings or lists.
-            notes = dto.body.orEmpty().replace("\r\n", "\n").replace('\r', '\n')
-                .replace(Regex("""<!-- nuvio-fork-version-code: [0-9]+ -->"""), "").trim(),
+            notes = cleanNotes(dto.body),
             releaseUrl = dto.htmlUrl, assetName = asset.name, assetUrl = asset.browserDownloadUrl,
             assetSizeBytes = asset.size, versionCode = ReleaseSelector.versionCode(dto)
         ))
@@ -51,4 +48,27 @@ class UpdateRepository @Inject constructor(private val gitHubReleaseApi: GitHubR
     } catch (error: Exception) {
         Result.failure(error)
     }
+
+    /** Fork: the release [tag] (the installed version) with its notes, for "What's new" and the "updated" banner. */
+    suspend fun getRelease(tag: String): Result<AppUpdate> = try {
+        val response = gitHubReleaseApi.getReleaseByTag(
+            owner = BuildConfig.GITHUB_OWNER, repo = BuildConfig.GITHUB_REPO, tag = tag
+        )
+        check(response.isSuccessful) { "GitHub API error: ${response.code()}" }
+        val dto = response.body() ?: error("Empty GitHub release response")
+        Result.success(AppUpdate(
+            tag = dto.tagName ?: tag, title = dto.name?.takeIf { it.isNotBlank() } ?: dto.tagName ?: tag,
+            notes = cleanNotes(dto.body), releaseUrl = dto.htmlUrl, assetName = "", assetUrl = "",
+            assetSizeBytes = null, versionCode = ReleaseSelector.versionCode(dto)
+        ))
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        Result.failure(error)
+    }
+
+    // Fork: releases written on GitHub's website use CRLF line ends, which the Markdown renderer doesn't read as line
+    // breaks; the notes then showed as one paragraph without headings or lists. The updater's version-code line goes.
+    private fun cleanNotes(body: String?): String = body.orEmpty().replace("\r\n", "\n").replace('\r', '\n')
+        .replace(Regex("""<!-- nuvio-fork-version-code: [0-9]+ -->"""), "").trim()
 }

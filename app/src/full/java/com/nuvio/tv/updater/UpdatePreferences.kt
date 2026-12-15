@@ -47,6 +47,14 @@ class UpdatePreferences @Inject constructor(
     private val autoInstalledCodeKey = longPreferencesKey("auto_installed_release_code")
     private val autoInstallNoticeEnabledKey = booleanPreferencesKey("auto_install_notice_enabled")
     private val optimizedInstallNoticeShownKey = booleanPreferencesKey("optimized_install_notice_shown")
+    private val lastSeenVersionCodeKey = longPreferencesKey("last_seen_version_code")
+
+    /** Fork: the version code this app last started as; a higher one now means an update was installed. */
+    val lastSeenVersionCode: Flow<Long?> = preferences.map { prefs -> prefs[lastSeenVersionCodeKey] }
+
+    suspend fun setLastSeenVersionCode(code: Long) {
+        dataStore.edit { prefs -> prefs[lastSeenVersionCodeKey] = code }
+    }
 
     val ignoredTag: Flow<String?> = preferences.map { prefs ->
         prefs[ignoredTagKey]

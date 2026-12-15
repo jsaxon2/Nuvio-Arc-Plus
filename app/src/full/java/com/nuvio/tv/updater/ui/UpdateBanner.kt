@@ -102,7 +102,8 @@ internal fun UpdateBanner(
     val dividerColor = bannerSurface.line ?: NuvioTheme.colors.Border
     var bannerHasFocus by remember { mutableStateOf(false) }
     val subtitle = when {
-        isInstalledUpdate -> stringResource(R.string.update_installed_automatically)
+        isInstalledUpdate && state.installedAutomatically -> stringResource(R.string.update_installed_automatically)
+        isInstalledUpdate -> stringResource(R.string.update_installed_by_user)
         state.errorMessage != null -> state.errorMessage
         state.isDownloading && state.downloadProgress != null -> stringResource(
             R.string.update_downloading_progress,
