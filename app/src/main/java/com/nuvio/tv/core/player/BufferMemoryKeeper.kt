@@ -768,15 +768,21 @@ class BufferMemoryKeeper(
             else -> minOf(paused, roomCapBytes)
         }
         // Fork: a thumbnail copy decodes beside the film: the buffer gives back some memory for it.
-        val thumbReserve = appliedThumbReserveMb * MB
-        val pressure = if (thumbReserve <= 0L) roomed else {
-            val thumbCap = (budget - thumbReserve).coerceAtLeast(minOf(budget, floorBytes))
-            if (roomed < 0L) thumbCap else minOf(roomed, thumbCap)
-        }
+        val pressure = thumbReservedCap(budget, roomed, appliedThumbReserveMb * MB, floorBytes)
         if (lentBytes <= 0L || lendingHeld) return pressure
         val floor = minOf(budget, maxOf(floorBytes, lendFloorBytes))
         val lent = (budget - lentBytes).coerceAtLeast(floor)
         return if (pressure < 0L) lent else minOf(pressure, lent)
+    }
+
+    /**
+     * Fork: the cap with a thumbnail copy's reserve taken off. The reserve comes off the cap already in effect, not the
+     * budget: once memory pressure had capped the buffer below budget minus the reserve, the copy got no room at all.
+     */
+    internal fun thumbReservedCap(budget: Long, cap: Long, reserve: Long, floor: Long): Long {
+        if (reserve <= 0L) return cap
+        val base = if (cap < 0L) budget else minOf(cap, budget)
+        return (base - reserve).coerceAtLeast(minOf(budget, floor))
     }
 
     /** Fork: the thumbnail reserve in effect ([BufferSizing.thumbMemoryReserveMb]), applied when it changes. */

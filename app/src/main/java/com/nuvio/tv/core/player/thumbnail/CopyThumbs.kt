@@ -230,6 +230,8 @@ internal class CopyPass(
         const val NO_SLOT_TRIES = 10
         const val MAX_REJECT_LOGS = 12
         const val PROGRESS_LOG_EVERY = 60
+        /** Fork: wait before a picture swap held back just before its decode is tried again. */
+        const val SWAP_RETRY_MS = 2_000L
         const val OWN_DECODER = "the 4K thumbnail decoder to be let go"
     }
 
@@ -290,6 +292,13 @@ internal class CopyPass(
     /** Copy slots stored so far, all copies tried. */
     @Volatile var made = 0
         private set
+    /** Fork, for the stats screen: the copy being made - its slots stored, its slots in all (0: none). */
+    @Volatile var statsStored = 0
+        private set
+    @Volatile var statsSlots = 0
+        private set
+    /** Fork, for the stats screen: the picture check has confirmed the copy being made. */
+    val statsConfirmed: Boolean get() = currentKey != null && confirmedKey == currentKey
     /** Own slots the current copy has no picture close enough for: the title's own pass makes them meanwhile. */
     @Volatile var ownOnlySlots: Set<Int> = emptySet()
         private set
@@ -834,6 +843,8 @@ internal class CopyPass(
         var pictures = 0
         val t0 = SystemClock.elapsedRealtime()
         state = State.FILLING
+        statsSlots = order.size
+        statsStored = store.slots().size.coerceAtMost(order.size)
         Log.i(TAG, "making thumbnails from ${offer.label} (${order.size} slots, ${store.slots().size} stored already, " +
             "${confirm.size} for the picture check first, $sameFrame on the same frame)" +
             if (pacer != null) ", behind the dropped-frame pacer while playing" else "")
@@ -845,6 +856,7 @@ internal class CopyPass(
                 val bmp = atBackground { BitmapFactory.decodeByteArray(p.jpeg, 0, p.jpeg.size) } ?: continue
                 atBackground { store.put(LongArray(slots.size) { slotUs(slots[it]) }, pts[p.kf], compose(bmp, plan)) }
                 made += slots.size
+                statsStored = (statsStored + slots.size).coerceAtMost(statsSlots)
                 pictures++
                 dropped += slots.size
             }
@@ -958,16 +970,30 @@ internal class CopyPass(
                         val au = got.getOrNull() ?: continue@work
                         // Fetched next to others, or swap ran low meanwhile: playback, memory and the other decoder
                         // are asked again before decoding.
-                        val swapLow = !MemoryGovernor.swapAllows(funded = false).allowed
+                        // Fork: the same floors as the decode gate in awaitReady - while the buffer gives back memory for
+                        // the copy the funded ones. Against the unfunded floor every fetched picture was dropped here,
+                        // unlogged, with swap just under it on a small box, and the copy looked idle.
+                        val fundedNow = !MemoryGovernor.isStrongBox && lastPlaying &&
+                            com.nuvio.tv.core.player.BufferSizing.thumbMemoryReserveApplied
+                        val swapLow = !MemoryGovernor.swapAllows(funded = fundedNow).allowed
                         if ((f.shared || swapLow) && !awaitReady(decoder, host)) {
                             out = if (isRejected()) Outcome.REJECTED else Outcome.STOP
                             break@work
                         }
-                        if (swapLow && !MemoryGovernor.swapAllows(funded = false).allowed) continue@work
+                        val swapNow = MemoryGovernor.swapAllows(funded = fundedNow)
+                        if (swapLow && !swapNow.allowed) {
+                            // Put back and tried again, not dropped.
+                            attempts[f.kf] = ((attempts[f.kf] ?: 1) - 1).coerceAtLeast(0)
+                            again.addFirst(f.m)
+                            Log.d(TAG, "swap low just before a decode (${swapNow.reason}) - trying that picture again")
+                            delay(SWAP_RETRY_MS)
+                            continue@work
+                        }
                         val kf = f.kf
                         val playing = lastPlaying
                         suspend fun counted(n: Int) {
                             made += n
+                            statsStored = (statsStored + n).coerceAtMost(statsSlots)
                             pictures++
                             if (pictures == 1) Log.i(TAG, "first thumbnail from ${offer.label} " +
                                 "${SystemClock.elapsedRealtime() - t0} ms after its index${sincePick()}")

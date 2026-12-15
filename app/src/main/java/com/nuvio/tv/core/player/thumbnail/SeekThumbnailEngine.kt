@@ -1368,8 +1368,9 @@ object SeekThumbnails {
             val cached = known?.index
                 ?: s.cachedKeyframeIndex()?.let(KeyframeIndexCodec::decode)?.takeIf { it.fileLength == fileLength }
             // 4K: only read the index (several MB of Cues on a remux) once 4K may decode, unless another release's
-            // saved thumbnails can be shown meanwhile.
-            if (cached == null && pre?.index == null && fourK && !reusableSaved(s)) awaitFourKWindow()
+            // saved thumbnails can be shown meanwhile. Fork: or a lighter copy may make them while the film plays -
+            // the copy lines its pictures up on this index, so without it nothing was made until a pause.
+            if (cached == null && pre?.index == null && fourK && !reusableSaved(s) && !copyAllowed) awaitFourKWindow()
             val idx = cached ?: pre?.index?.takeIf { it.fileLength == fileLength } ?: startRead {
                 when {
                     MkvIndexReader.looksLikeMatroska(head) -> MkvIndexReader.read(r, head)
@@ -4850,6 +4851,11 @@ object SeekThumbnails {
                 if (total > 0) add("every min ${pct(latticeDone, total)}")
                 if (fineTotal > 0) add("every ${SPACING_MS / 1000} s ${pct(fineDone, fineTotal)}")
                 if (isEmpty()) add("${runCatching { st?.slots()?.size }.getOrNull() ?: 0} stored")
+                // Fork: a copy's pictures are kept apart until the picture check confirms them (on a small box only
+                // while paused), so the percentages above stayed at 0 while it made hundreds.
+                copy?.takeIf { it.statsSlots > 0 }?.let { c ->
+                    add("copy ${pct(c.statsStored, c.statsSlots)}${if (c.statsConfirmed) "" else " (unconfirmed)"}")
+                }
             }.joinToString(" · ")
             val state = when {
                 fineTotal > 0 && fineDone >= fineTotal -> "done"
