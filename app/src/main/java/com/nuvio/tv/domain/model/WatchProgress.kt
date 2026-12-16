@@ -146,6 +146,9 @@ private val TRAILING_EPISODE_CODE = Regex("""\s*[-–:]?\s*S\d{1,2}\s*[:.]?\s*E\
  * "Show - S01E03 - Title") is a player or file title, not the show's name. Returns the
  * name without it, or null when nothing was there.
  */
+/** Fork: [name] without a trailing episode code, or [name] as it is. */
+fun showNameOnly(name: String): String = stripTrailingEpisodeCode(name) ?: name
+
 fun stripTrailingEpisodeCode(name: String): String? {
     val stripped = name.replace(TRAILING_EPISODE_CODE, "").trim()
     return stripped.takeIf { it != name.trim() && it.isNotEmpty() }

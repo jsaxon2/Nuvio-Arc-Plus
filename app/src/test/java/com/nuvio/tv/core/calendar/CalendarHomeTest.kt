@@ -303,4 +303,26 @@ class CalendarHomeTest {
         assertNull(CalendarEntry(title = "").shownTitle)
         assertEquals("Graveyard", CalendarEntry(title = "Graveyard").shownTitle)
     }
+
+    @Test fun handOverOffersTheNextEpisodeToAViewerBehindAndTheNewestToOneCaughtUp() {
+        // Season 1 (10 episodes) long out; season 2's E1 to E9 out, E9 two days ago.
+        val entries = (1..10).map { CalendarEntry(season = 1, episode = it, airInstantMs = now.minus(Duration.ofDays(400L - it)).toEpochMilli()) } +
+            (1..9).map { CalendarEntry(season = 2, episode = it, airInstantMs = now.minus(Duration.ofDays(2L + 7L * (9 - it))).toEpochMilli()) }
+        val rainmaker = show("tt31183327", *entries.toTypedArray(), name = "The Rainmaker")
+        val behind = CalendarWatchedIndex.Builder().add("tt31183327", 1, 10).build()
+        val next = buildCalendarHandOver(listOf(rainmaker), behind, now, sydney) { false }.single()
+        assertEquals(2 to 1, next.entry.season to next.entry.episode)
+        assertTrue(next.behind)
+        // The Calendar keeps only recent episodes: S2 E1 comes from the show's own episode list.
+        val recentOnly = show("tt31183327", *entries.filter { it.season == 2 && (it.episode ?: 0) >= 8 }.toTypedArray(), name = "The Rainmaker")
+        val known = entries.map { CalendarKnownEpisode(it.season!!, it.episode!!, null, it.localDate(sydney)!!) }
+        val behindWithList = CalendarWatchedIndex.Builder().add("tt31183327", 1, 10)
+            .episodes(CalendarIds(imdb = "tt31183327"), known).build()
+        val fromList = buildCalendarHandOver(listOf(recentOnly), behindWithList, now, sydney) { false }.single()
+        assertEquals(2 to 1, fromList.entry.season to fromList.entry.episode)
+        val caughtUp = CalendarWatchedIndex.Builder().add("tt31183327", 2, 8).build()
+        val newest = buildCalendarHandOver(listOf(rainmaker), caughtUp, now, sydney) { false }.single()
+        assertEquals(2 to 9, newest.entry.season to newest.entry.episode)
+        assertFalse(newest.behind)
+    }
 }

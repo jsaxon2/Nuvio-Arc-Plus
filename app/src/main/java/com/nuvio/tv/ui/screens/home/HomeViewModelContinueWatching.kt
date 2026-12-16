@@ -586,7 +586,7 @@ internal fun HomeViewModel.loadContinueWatchingPipeline() {
                                                     backdrop = cached.backdrop ?: progress.backdrop,
                                                     poster = cached.poster ?: progress.poster,
                                                     logo = cached.logo ?: progress.logo,
-                                                    name = cached.name.takeIf { it.isNotBlank() } ?: progress.name,
+                                                    name = com.nuvio.tv.domain.model.showNameOnly(cached.name.takeIf { it.isNotBlank() } ?: progress.name),
                                                     // The last shown title is the enriched one. A title from remote
                                                     // progress (e.g. Trakt or Simkl) is never replaced by it, so
                                                     // preferring that one swapped the title on every launch.
@@ -1015,7 +1015,12 @@ internal fun HomeViewModel.loadContinueWatchingPipeline() {
                                     val olderSeedContentIds = allSeedContentIds - processedContentIds - cwProcessedOlderSeedContentIds
                                     val uncachedOlderSeedIds = olderSeedContentIds.filter { contentId ->
                                         // Skip series validated recently — no new episodes expected within TTL.
-                                        if (fullyWatchedSeriesIds.isSeriesValidationFresh(contentId)) return@filter false
+                                        // Fork: only a fully watched one. The badge check marks every series it
+                                        // validates for a week, while the next-up answers live in memory: after a
+                                        // restart a series past the first lookups with episodes left (The Rainmaker,
+                                        // 42nd, S2 E1 next) was skipped with no answer and left the row.
+                                        if (fullyWatchedSeriesIds.isSeriesValidationFresh(contentId) &&
+                                            contentId in fullyWatchedSeriesIds.fullyWatchedSeriesIds.value) return@filter false
                                         // Allow series in disk cache to be re-resolved when their
                                         // validation TTL has expired — otherwise stale badge flags
                                         // (isNewSeasonRelease, isReleaseAlert) never get refreshed and
@@ -1074,7 +1079,8 @@ internal fun HomeViewModel.loadContinueWatchingPipeline() {
                                                     PlayerSessionTracker.isSessionOpen.first { open -> !open }
                                                     // Re-check freshness — badge pipeline may have validated
                                                     // this series while we were processing earlier seeds.
-                                                    if (fullyWatchedSeriesIds.isSeriesValidationFresh(seed.contentId)) {
+                                                    if (fullyWatchedSeriesIds.isSeriesValidationFresh(seed.contentId) &&
+                                                        seed.contentId in fullyWatchedSeriesIds.fullyWatchedSeriesIds.value) {
                                                         cwProcessedOlderSeedContentIds += seed.contentId
                                                         kotlinx.coroutines.yield()
                                                         continue
@@ -2221,8 +2227,10 @@ private suspend fun HomeViewModel.buildNextUpItem(
     // Fork: a saved name with the episode code on the end ("Tulsa King S02E05") gives way to the show's own name.
     val savedName = progress.name.trim().takeIf { it.isNotEmpty() }
     val nameWithoutEpisode = savedName?.let { com.nuvio.tv.domain.model.stripTrailingEpisodeCode(it) }
-    val name = (if (nameWithoutEpisode != null) seedMeta?.name?.takeIf { it.isNotBlank() } ?: nameWithoutEpisode else savedName)
-        ?: seedMeta?.name
+    // The show's details can carry the same title ("The Rainmaker S01E10" on both rows): cleaned too.
+    val metaName = seedMeta?.name?.takeIf { it.isNotBlank() }?.let { com.nuvio.tv.domain.model.showNameOnly(it) }
+    val name = (if (nameWithoutEpisode != null) metaName ?: nameWithoutEpisode else savedName)
+        ?: metaName
         ?: progress.contentId
     val releaseState = resolveNextUpReleaseState(
         seedProgress = progress,
@@ -3638,7 +3646,10 @@ private fun resolveNextUpReleaseState(
         sortTimestamp = if (isReleaseAlert) releaseTimestamp!! else seedProgress.lastWatched,
         releaseTimestamp = releaseTimestamp,
         isReleaseAlert = isReleaseAlert,
-        isNewSeasonRelease = isReleaseAlert && seedProgress.season != null && nextSeason != seedProgress.season
+        // Fork: a season not started reads "New season" however long ago it began (The Rainmaker S2 E1, out months
+        // before); the 60 days still decide the sort and a plain "New" episode.
+        isNewSeasonRelease = hasAired && releaseTimestamp != null && releaseTimestamp > seedProgress.lastWatched &&
+            seedProgress.season != null && nextSeason != seedProgress.season
     )
 }
 
@@ -3663,7 +3674,7 @@ private fun recalculateCachedReleaseBadge(cached: com.nuvio.tv.data.local.Cached
         releaseTimestamp != null &&
         releaseTimestamp > cached.lastWatched &&
         (nowMs - releaseTimestamp) < sixtyDaysMs
-    val isNewSeasonRelease = isReleaseAlert &&
+    val isNewSeasonRelease = hasAired && releaseTimestamp != null && releaseTimestamp > cached.lastWatched &&
         cached.seedSeason != null &&
         cached.season != cached.seedSeason
     return Triple(hasAired, isReleaseAlert, isNewSeasonRelease)

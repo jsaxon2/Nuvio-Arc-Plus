@@ -116,6 +116,20 @@ tube. Unit tests are included where the logic is testable; the commit messages e
 - **Auto-play waits for the full list when the early one has no pick**: the details page's early search is cut at
   4 s; on a busy box it could hold only PenguPlay (not on the auto-play list), and playing then opened the source
   list a second before Torrentio, Nuvio and Instant arrived. Auto-play now waits for them.
+- **Thumbnails for files with their index at the end, and copies on a resumed title**: an MKV whose first SeekHead
+  does not name its Cues is followed to a second SeekHead, and the file's last 2 MB are searched for Cues (a UK
+  episode had no thumbnails and no stats line). Resumed from Continue watching, the player's source list never read
+  as complete (plugins stay paused during playback); a list that has had streams for 20 s is now used, where the copy
+  gave up after 5 minutes. Both copy records share one preferences store.
+- **Continue Watching keeps series past the first 32**: the badge check marks every series it validates for a week,
+  while next-up answers live in memory, so after a restart a series past the first 32 lookups with episodes left
+  (The Rainmaker S2 E1, Elsbeth, Georgie & Mandy) was skipped with no answer and left the row. Only a fully watched
+  series is skipped now. A season not started reads "New season" however long ago it began (the 60 days still decide
+  the sort and a plain "New").
+- **The "new episode" hand-over follows where the viewer is**: a viewer behind gets the episode after the last one
+  watched ("Next", or "New season" for a premiere, read from the show's own episode list when the Calendar no longer
+  has it) instead of the newest (The Rainmaker S2 E9 with season 2 not started). A show name saved with its episode
+  code ("The Rainmaker S01E10") is shown without it. The drop-show message uses Arc's notice.
 - **Release notes after an update**: the first start after any update (installed by the user, not only by the idle
   job) shows the "updated" banner once, with the installed version's notes read from its GitHub release (the idle
   job's notice used to show none). Settings > About > What's new opens those notes at any time.

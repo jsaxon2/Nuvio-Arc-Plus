@@ -120,7 +120,7 @@ fun calendarComingUpCard(
         NextUpInfo(
             contentId = contentId,
             contentType = type,
-            name = title.name.orEmpty(),
+            name = com.nuvio.tv.domain.model.showNameOnly(title.name.orEmpty()),
             poster = title.poster,
             backdrop = backdrop,
             logo = logo,
@@ -355,7 +355,7 @@ class CalendarComingUpSource @Inject constructor(
                             calendarTitleInContinueWatching(anyInCw, it)
                         }.mapNotNull { item ->
                             calendarComingUpCard(item, text, formats, ::cachedArt)
-                                ?.asHandedOver(fromStart = state.watched?.hasWatchedAny(item.title.ids) == false)
+                                ?.asHandedOver(fromStart = state.watched?.hasWatchedAny(item.title.ids) == false, next = item.behind)
                         }
                     ComingUpRows(comingUp, handedOver)
                 }.onStart { if (calendar.state.value.watched == null) calendar.reloadWatched() }
@@ -405,12 +405,16 @@ private data class CwShown(val episodeKeys: Set<String>, val watchable: Set<Stri
 
 /** Fork: a Coming up card as a Continue Watching "New" card, dismissed by its own episode. */
 /** [fromStart]: a show never watched opens at S1 E1 rather than at the episode that just aired. */
-private fun ContinueWatchingItem.NextUp.asHandedOver(fromStart: Boolean = false): ContinueWatchingItem.NextUp = copy(
+private fun ContinueWatchingItem.NextUp.asHandedOver(fromStart: Boolean = false, next: Boolean = false): ContinueWatchingItem.NextUp {
+    val seasonStart = info.episode == 1 && info.season > 1
+    return copy(
     info = info.copy(
         badgeLabel = null,
         // A Continue watching card now: its chip is New or Next, not an air time.
         comingUpKey = null,
-        isReleaseAlert = !fromStart,
+        // A season's first episode reads "New season", also handed over to a viewer behind (The Rainmaker S2 E1).
+        isReleaseAlert = !fromStart && (!next || seasonStart),
+        isNewSeasonRelease = !fromStart && seasonStart,
         hasAired = true,
         season = if (fromStart) 1 else info.season,
         episode = if (fromStart) 1 else info.episode,
@@ -428,6 +432,7 @@ private fun ContinueWatchingItem.NextUp.asHandedOver(fromStart: Boolean = false)
         upcomingOnly = false
     )
 )
+}
 
 /** Starts once Continue Watching has had its first say, so the row never holds up Home. */
 @OptIn(kotlinx.coroutines.FlowPreview::class)

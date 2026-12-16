@@ -78,7 +78,9 @@ data class CalendarComingUpItem(
     val entry: CalendarEntry,
     val whenKind: CalendarComingUpWhen,
     val date: LocalDate,
-    val time: LocalTime?
+    val time: LocalTime?,
+    /** Fork: handed over as the episode after the last one watched, not the newest ("Next", not "New"). */
+    val behind: Boolean = false
 )
 
 const val CALENDAR_COMING_UP_MAX = 15
@@ -150,15 +152,50 @@ fun buildCalendarHandOver(
     val oldest = today.minusDays(NEW_DAYS)
     return titles.mapNotNull { title ->
         if (title.type != CalendarTitleType.SERIES || inContinueWatching(title)) return@mapNotNull null
-        title.entries.mapNotNull { entry ->
+        val fresh = title.entries.mapNotNull { entry ->
             if (entry.kind != CalendarEntryKind.EPISODE || !entry.isOut(now)) return@mapNotNull null
             val date = entry.localDate(zone) ?: return@mapNotNull null
             if (date < oldest || date >= today) return@mapNotNull null
             if (watched?.isWatched(title, entry) == true) return@mapNotNull null
             val time = entry.airInstantMs?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalTime() }
             CalendarComingUpItem(title, entry, CalendarComingUpWhen.NEW, date, time)
-        }.maxWithOrNull(comingUpOrder)
+        }
+        val newest = fresh.maxWithOrNull(comingUpOrder) ?: return@mapNotNull null
+        // Fork: only a viewer caught up to the new episodes gets the newest as "New". One behind (The Rainmaker:
+        // season 1 watched, season 2 at E9) gets the episode after the last one watched as "Next", or nothing.
+        val last = watched?.furthestWatched(title.ids) ?: return@mapNotNull newest
+        val earliest = fresh.minWithOrNull(compareBy<CalendarComingUpItem>({ it.entry.season ?: 0 }, { it.entry.episode ?: 0 }))
+            ?: return@mapNotNull newest
+        if (followsOn(last, earliest.entry.season, earliest.entry.episode)) return@mapNotNull newest
+        nextAfter(title, watched.knownEpisodes(title.ids), last, now, zone)
     }.sortedWith(comingUpOrder.reversed())
+}
+
+/** Fork: [season]x[episode] comes right after [last], or is in a later season starting at episode 1. */
+internal fun followsOn(last: Pair<Int, Int>, season: Int?, episode: Int?): Boolean {
+    if (season == null || episode == null) return true
+    val (s, e) = last
+    return (season == s && episode <= e + 1) || (season == s + 1 && episode == 1) || season < s
+}
+
+/**
+ * The aired episode right after [last]: the next in its season, else the next season's first. The Calendar keeps only
+ * recent episodes, so the show's own episode list ([known], from its details) is read too (The Rainmaker S2 E1 aired
+ * months before).
+ */
+private fun nextAfter(
+    title: CalendarTitleRecord, known: List<CalendarKnownEpisode>, last: Pair<Int, Int>, now: Instant, zone: ZoneId
+): CalendarComingUpItem? {
+    val (s, e) = last
+    val today = now.atZone(zone).toLocalDate()
+    val aired = title.entries.filter { it.kind == CalendarEntryKind.EPISODE && it.isOut(now) } +
+        known.filter { it.date <= today }.map { CalendarEntry(season = it.season, episode = it.episode, title = it.name, airDate = it.date.toString()) }
+    val entry = aired.firstOrNull { it.season == s && it.episode == e + 1 }
+        ?: aired.firstOrNull { it.season == s + 1 && it.episode == 1 }
+        ?: return null
+    val date = entry.localDate(zone) ?: return null
+    val time = entry.airInstantMs?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalTime() }
+    return CalendarComingUpItem(title, entry, CalendarComingUpWhen.NEW, date, time, behind = true)
 }
 
 private fun comingUpWhen(date: LocalDate, time: LocalTime?, today: LocalDate): CalendarComingUpWhen = when {

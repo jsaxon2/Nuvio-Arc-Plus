@@ -363,6 +363,8 @@ internal fun buildContinueWatchingItem(
         is ContinueWatchingItem.NextUp -> {
             if (item.info.badgeLabel != null) {
                 item.info.badgeLabel
+            } else if (item.info.isNewSeasonRelease && item.info.hasAired) {
+                context.getString(R.string.cw_new_season)
             } else if (item.info.isReleaseAlert) {
                 if (item.info.isNewSeasonRelease) {
                     context.getString(R.string.cw_new_season)

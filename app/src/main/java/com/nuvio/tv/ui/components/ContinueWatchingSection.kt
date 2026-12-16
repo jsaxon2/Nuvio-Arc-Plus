@@ -545,6 +545,8 @@ fun ContinueWatchingCard(
     ) { nextUp?.let { info ->
         if (info.badgeLabel != null) {
             info.badgeLabel
+        } else if (info.isNewSeasonRelease && info.hasAired) {
+            cwNewSeasonLabel(isPosterStyle, episodesLeft != null, strNewSeason, effectiveNewEpisodeLabel)
         } else if (info.isReleaseAlert) {
             if (info.isNewSeasonRelease) {
                 cwNewSeasonLabel(isPosterStyle, episodesLeft != null, strNewSeason, effectiveNewEpisodeLabel)

@@ -104,6 +104,22 @@ class CalendarWatchedIndex(
         return ids.aliases().any { "$it|$season|$episode" in keys }
     }
 
+    /** Fork: the show's episode list from its cached details, empty when not known. */
+    fun knownEpisodes(ids: CalendarIds): List<CalendarKnownEpisode> =
+        ids.aliases().firstNotNullOfOrNull { episodes[it] }.orEmpty()
+
+    /** Fork: the furthest episode of the show in the watch history, or null when none is. */
+    fun furthestWatched(ids: CalendarIds): Pair<Int, Int>? {
+        val prefixes = ids.aliases().map { "$it|" }
+        return keys.asSequence().mapNotNull { key ->
+            val prefix = prefixes.firstOrNull(key::startsWith) ?: return@mapNotNull null
+            val parts = key.removePrefix(prefix).split('|')
+            val s = parts.getOrNull(0)?.toIntOrNull() ?: return@mapNotNull null
+            val e = parts.getOrNull(1)?.toIntOrNull() ?: return@mapNotNull null
+            if (s <= 0) null else s to e
+        }.maxWithOrNull(compareBy({ it.first }, { it.second }))
+    }
+
     /** Fork: whether any episode of the show is in the watch history. */
     fun hasWatchedAny(ids: CalendarIds): Boolean {
         val prefixes = ids.aliases().map { "$it|" }

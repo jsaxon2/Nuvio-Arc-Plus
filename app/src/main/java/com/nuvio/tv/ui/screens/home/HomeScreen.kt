@@ -234,7 +234,7 @@ fun HomeScreen(
                     reached.isEmpty() -> dropShowContext.getString(com.nuvio.tv.R.string.cw_drop_show_failed)
                     else -> dropShowContext.getString(com.nuvio.tv.R.string.cw_drop_show_done, reached.joinToString(", "))
                 }
-                android.widget.Toast.makeText(dropShowContext, message, android.widget.Toast.LENGTH_LONG).show()
+                com.nuvio.tv.ui.components.ArcNotice.makeText(dropShowContext, message, android.widget.Toast.LENGTH_LONG).show()
             }
             Unit
         }
