@@ -91,8 +91,37 @@ internal class PlayerCopyList(private val controller: PlayerRuntimeController) :
     override suspend fun copyAddons(): Set<String> =
         controller.playerSettingsDataStore.playerSettings.first().streamAutoPlaySelectedAddons
 
+    private var heldKey: String? = null
+    private var heldSince = 0L
+    private var heldSaid: String? = null
+
+    /**
+     * Fork: a list that has had streams for [HELD_LIST_MS] is taken while it still shows as loading. Resumed from
+     * Continue watching, the player joined a search whose plugins stay paused during playback, and its "add-ons
+     * answered" mark had been cleared by the stream screen's own search: the list never read as ready and the copy
+     * gave up after 5 minutes with nothing (bedroom Shield, Spider-Man).
+     */
+    private fun listHeldLongEnough(key: String, ui: PlayerUiState): Boolean {
+        if (ui.sourceAllStreams.isEmpty()) {
+            heldKey = null
+            return false
+        }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (heldKey != key) {
+            heldKey = key
+            heldSince = now
+        }
+        if (now - heldSince < HELD_LIST_MS) return false
+        if (heldSaid == key) return true
+        heldSaid = key
+        Log.i("ThumbCopy", "the player's source list still loads after ${HELD_LIST_MS / 1000} s: " +
+            "its ${ui.sourceAllStreams.size} streams are used")
+        return true
+    }
+
     private companion object {
         const val MEMORY_LIST_WAIT_MS = 2_000L
+        const val HELD_LIST_MS = 20_000L
     }
 
     /** Main thread: the playing stream plays from Usenet, by its link or by its add-on's marking. */
@@ -120,11 +149,11 @@ internal class PlayerCopyList(private val controller: PlayerRuntimeController) :
 
     override suspend fun listed(): CopyListed? = withContext(Dispatchers.Main) {
         val key = controller.currentSourceRequestKey() ?: return@withContext null
-        if (controller.sourceStreamsCacheRequestKey != key ||
-            !(controller.sourceStreamsFetchCompleted || controller.sourceCopyListEarly)) {
+        if (controller.sourceStreamsCacheRequestKey != key) return@withContext null
+        val ui = controller._uiState.value
+        if (!(controller.sourceStreamsFetchCompleted || controller.sourceCopyListEarly) && !listHeldLongEnough(key, ui)) {
             return@withContext null
         }
-        val ui = controller._uiState.value
         val streams = copyCandidates(ui.sourceAllStreams, controller.sourceThumbnailCopyStreams)
         val request = controller.currentSourceStreamsRequest()
         val playing = findCurrentStreamIndex(

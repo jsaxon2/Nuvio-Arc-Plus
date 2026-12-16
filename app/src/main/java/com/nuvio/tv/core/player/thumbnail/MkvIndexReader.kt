@@ -121,6 +121,8 @@ internal object MkvIndexReader {
     const val HEAD_BYTES = 256 * 1024
     private const val MAX_META_ELEMENT = 4 * 1024 * 1024
     private const val MAX_CUES = 16 * 1024 * 1024
+    /** Fork: how much of a file's end is searched for Cues no SeekHead names. */
+    private const val TAIL_SCAN = 2L * 1024 * 1024
 
     fun looksLikeMatroska(head: ByteArray): Boolean =
         head.size >= 4 && Ebml.uint(head, 0, 4) == ID_EBML
@@ -161,6 +163,8 @@ internal object MkvIndexReader {
         if (info == null || tracks == null) throw UnsupportedMediaException("Info/Tracks not found")
         if (cues == null) {
             cues = seek[ID_CUES]?.let { fetchElement(reader, it, ID_CUES, MAX_CUES) }
+                ?: cuesFromSecondSeekHead(reader, seek, segData.toLong())
+                ?: cuesFromTail(reader)
                 ?: throw UnsupportedMediaException("no Cues referenced by the SeekHead")
         }
 
@@ -218,6 +222,57 @@ internal object MkvIndexReader {
             if (el.id == ID_CLUSTER) break
         }
         return Top(segData, seek, info, tracks, cues)
+    }
+
+    /**
+     * Fork: the first SeekHead may only point at a second one (at the end of the file) that names the Cues. Without
+     * this an episode with its index there got no thumbnails and no stats line.
+     */
+    private fun cuesFromSecondSeekHead(reader: RangeReader, seek: Map<Long, Long>, segData: Long): ByteArray? {
+        val at = seek[ID_SEEKHEAD] ?: return null
+        val second = runCatching { fetchElement(reader, at, ID_SEEKHEAD, MAX_META_ELEMENT) }.getOrNull() ?: return null
+        for (s in Ebml.children(second, 0, second.size)) {
+            if (s.id != ID_SEEK) continue
+            var target = -1L
+            var pos = -1L
+            for (f in Ebml.children(second, s.dataStart, s.dataEnd)) {
+                if (f.id == ID_SEEKID) target = Ebml.uint(second, f.dataStart, f.dataEnd)
+                else if (f.id == ID_SEEKPOS) pos = Ebml.uint(second, f.dataStart, f.dataEnd)
+            }
+            if (target == ID_CUES && pos >= 0) {
+                return runCatching { fetchElement(reader, segData + pos, ID_CUES, MAX_CUES) }.getOrNull()
+            }
+        }
+        return null
+    }
+
+    /**
+     * Fork: Cues no SeekHead names, written after the last cluster: the file's last [TAIL_SCAN] bytes are searched for
+     * a Cues element that ends within them (or at the end of the file).
+     */
+    private fun cuesFromTail(reader: RangeReader): ByteArray? {
+        val length = reader.totalLength
+        if (length <= 0) return null
+        val start = (length - TAIL_SCAN).coerceAtLeast(0L)
+        val tail = runCatching { ThumbReads.readExact(reader, start, (length - start).toInt()) }.getOrNull() ?: return null
+        var i = tail.size - 4
+        while (i >= 0) {
+            if (tail[i] == 0x1C.toByte() && tail[i + 1] == 0x53.toByte() && tail[i + 2] == 0xBB.toByte() &&
+                tail[i + 3] == 0x6B.toByte()) {
+                val size = Ebml.readSize(tail, i + 4)
+                if (size != null && size[0] > 0 && size[0] != Ebml.UNKNOWN_SIZE) {
+                    val dataStart = i + 4 + size[1].toInt()
+                    val dataEnd = dataStart + size[0]
+                    if (dataEnd <= tail.size) {
+                        val cues = tail.copyOfRange(dataStart, dataEnd.toInt())
+                        // A real Cues holds CuePoints from its first byte.
+                        if (Ebml.children(cues, 0, cues.size).firstOrNull()?.id == ID_CUEPOINT) return cues
+                    }
+                }
+            }
+            i--
+        }
+        return null
     }
 
     private fun fetchElement(reader: RangeReader, pos: Long, expectedId: Long, cap: Int): ByteArray {

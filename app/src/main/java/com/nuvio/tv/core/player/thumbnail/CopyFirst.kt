@@ -101,13 +101,19 @@ internal class CopySourceBook(private val memory: HardwareFailureMemory, private
 
 internal object CopySourceBooks {
     @Volatile private var book: CopySourceBook? = null
+    @Volatile private var memory: HardwareFailureMemory? = null
 
-    fun app(context: android.content.Context): CopySourceBook = book ?: synchronized(this) {
-        book ?: CopySourceBook(object : HardwareFailureMemory {
+    /** The "seek_thumbs_copy" preferences, shared with [CopyFitsStore]. */
+    fun memory(context: android.content.Context): HardwareFailureMemory = memory ?: synchronized(this) {
+        memory ?: object : HardwareFailureMemory {
             private val prefs = context.applicationContext.getSharedPreferences("seek_thumbs_copy", android.content.Context.MODE_PRIVATE)
             override fun get(key: String): String? = prefs.getString(key, null)
             override fun put(key: String, value: String) = prefs.edit().putString(key, value).apply()
-        }) { System.currentTimeMillis() }.also { book = it }
+        }.also { memory = it }
+    }
+
+    fun app(context: android.content.Context): CopySourceBook = book ?: synchronized(this) {
+        book ?: CopySourceBook(memory(context)) { System.currentTimeMillis() }.also { book = it }
     }
 }
 
@@ -622,10 +628,6 @@ internal object CopyFitsStore {
     @Volatile private var fits: CopyFits? = null
 
     fun app(context: android.content.Context): CopyFits = fits ?: synchronized(this) {
-        fits ?: CopyFits(object : HardwareFailureMemory {
-            private val prefs = context.applicationContext.getSharedPreferences("seek_thumbs_copy", android.content.Context.MODE_PRIVATE)
-            override fun get(key: String): String? = prefs.getString(key, null)
-            override fun put(key: String, value: String) = prefs.edit().putString(key, value).apply()
-        }) { System.currentTimeMillis() }.also { fits = it }
+        fits ?: CopyFits(CopySourceBooks.memory(context)) { System.currentTimeMillis() }.also { fits = it }
     }
 }
