@@ -178,6 +178,11 @@ internal class CopyOwn(
     val keyframesUs: LongArray = LongArray(0),
     /** A copy picture farther than this from where a seek lands is not used for that slot ([CopyPass.ownOnlySlots]). */
     val wideUs: Long = 2_000_000L,
+    /**
+     * Fork: the playing file cannot be read (a Blu-ray .m2ts), so it has no pictures for the picture check: a copy of
+     * the same length (or PAL timing) is trusted as the same film.
+     */
+    val trustLength: Boolean = false,
 )
 
 /** A copy's pictures, ready for the picture check: its store and its timing against the playing title. */
@@ -783,6 +788,12 @@ internal class CopyPass(
                 noteFit(fileLength, true)
                 Log.i(TAG, "${offer.label}: ${shift.pairs} keyframes on the same frame - the same edit, no picture check")
             }
+            if (own.trustLength && own.store.verdictOn(key) == null && ratio != null) {
+                own.store.noteVerdict(key, true)
+                noteFit(fileLength, true)
+                Log.i(TAG, "${offer.label}: the playing file has no pictures to check against - the same length " +
+                    "(${timing.describe()}), taken as the same film")
+            }
             if (ThumbStore.isBusy(key)) throw Unusable("another pass is writing its thumbnails")
             ThumbStore.markBusy(key)
             val store = runCatching { ThumbStore.openKey(context, key, rgb565) }.getOrElse {
@@ -1009,12 +1020,14 @@ internal class CopyPass(
                         // unlogged, with swap just under it on a small box, and the copy looked idle.
                         val fundedNow = !MemoryGovernor.isStrongBox && lastPlaying &&
                             com.nuvio.tv.core.player.BufferSizing.thumbMemoryReserveApplied
-                        val swapLow = !MemoryGovernor.swapAllows(funded = fundedNow).allowed
+                        val pausedLight = pausedHeldAtGate && copyTier == DecodeTier.SW_UP_TO_1080P
+                        val swapLow = !MemoryGovernor.swapAllows(funded = fundedNow, pausedLight = pausedLight).allowed
                         if ((f.shared || swapLow) && !awaitReady(decoder, host)) {
                             out = if (isRejected()) Outcome.REJECTED else Outcome.STOP
                             break@work
                         }
-                        val swapNow = MemoryGovernor.swapAllows(funded = fundedNow)
+                        val swapNow = MemoryGovernor.swapAllows(funded = fundedNow, pausedLight = pausedHeldAtGate &&
+                            copyTier == DecodeTier.SW_UP_TO_1080P)
                         if (swapLow && !swapNow.allowed) {
                             // Put back and tried again, not dropped.
                             attempts[f.kf] = ((attempts[f.kf] ?: 1) - 1).coerceAtLeast(0)
@@ -1357,8 +1370,10 @@ internal class CopyPass(
                     // Fork: on a small box the buffer gives back memory while the copy decodes; its funded floors apply.
                     val reserved = !MemoryGovernor.isStrongBox && s?.playing == true
                     if (reserved) com.nuvio.tv.core.player.BufferSizing.noteThumbMemoryWanted()
+                    // Fork: paused, the film's loading is held, so swap its read-ahead filled does not hold a light decode.
                     MemoryGovernor.allow(copyTier, decoderWarm = decoder.warm, addressSpace = true,
-                        funded = reserved && com.nuvio.tv.core.player.BufferSizing.thumbMemoryReserveApplied)
+                        funded = reserved && com.nuvio.tv.core.player.BufferSizing.thumbMemoryReserveApplied,
+                        pausedHeld = s != null && !s.playing && !s.buffering && !s.loading)
                 }.takeIf { !it.allowed }?.let {
                         memory = true
                         decoder.trim()
@@ -1370,6 +1385,7 @@ internal class CopyPass(
             if (why == null) {
                 if (waitingFor != null) Log.d(TAG, "carrying on (waited for $waitingFor)")
                 lastPlaying = s?.playing == true
+                pausedHeldAtGate = s != null && !s.playing && !s.buffering && !s.loading
                 return true
             }
             if (why != waitingFor) {
@@ -1379,6 +1395,9 @@ internal class CopyPass(
             delay(if (memory) 5_000L else 2_000L)
         }
     }
+
+    /** Fork: the film was paused with its loading held when the decode gate last let a picture through. */
+    @Volatile private var pausedHeldAtGate = false
 
     private fun noteHeadroom(now: Long, s: Sample) {
         headroom.source = ledgerUrl ?: reader?.resolvedUrl

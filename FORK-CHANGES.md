@@ -130,6 +130,16 @@ tube. Unit tests are included where the logic is testable; the commit messages e
   watched ("Next", or "New season" for a premiere, read from the show's own episode list when the Calendar no longer
   has it) instead of the newest (The Rainmaker S2 E9 with season 2 not started). A show name saved with its episode
   code ("The Rainmaker S01E10") is shown without it. The drop-show message uses Arc's notice.
+- **Thumbnails for Blu-ray .m2ts files, from a copy**: an MPEG-TS file (a disc's `00000.m2ts`) has no index, so its
+  session used to end at once ("container not supported") with no thumbnails and no stats line. Its slots now stand
+  on a 10 s grid of the player's length and picture, nothing is read from it, and a lighter copy of the same length
+  (or PAL timing) makes every thumbnail, taken as the same film since the file has no pictures to check against.
+  The stats line reads `m2ts copy 36%`. Paused with its loading held, a film's read-ahead parked in swap no longer
+  holds a copy's light (up to 1080p) decode while MemAvailable keeps 250 MB after it.
+- **Dropped frames are judged against the film's own rate**: some films drop frames by themselves (a 94 Mbit/s 4K
+  Blu-ray on the Box R: 15 to 90 a minute with no decodes), and 10 near decodes stopped them for the rest of the
+  viewing. Drops near decodes now count only above 1.5x the rate measured away from them, and a stop is lifted (at
+  the slowest pace, up to 3 times) once the film keeps dropping at least half as much with no decodes.
 - **Release notes after an update**: the first start after any update (installed by the user, not only by the idle
   job) shows the "updated" banner once, with the installed version's notes read from its GitHub release (the idle
   job's notice used to show none). Settings > About > What's new opens those notes at any time.
