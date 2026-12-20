@@ -111,7 +111,7 @@ class ConnectionLedgerTest {
         l.notePlaybackConnections(5)
         l.notePlaybackDownloads(tb, 8)
         val playback = (1..3).map { l.playback(tb) }
-        // Fork: playback asked for all 8 but only 3 are open: thumbnails get one instead of giving up for the film.
+        // Playback asked for all 8 but only 3 are open: thumbnails get one.
         val t = l.acquire(tb, maxWaitMs = 0)
         assertTrue(noSlot(l, tb))
         t.close()
@@ -192,7 +192,7 @@ class ConnectionLedgerTest {
         assertEquals(4, l.playbackRoom(tb2, 5))
         assertEquals(3, l.playbackRoom(tb, 3))
         t.forEach { it.close() }
-        // Fork: one stays the thumbnails' for a while after they asked, so it isn't lost between their requests.
+        // One stays the thumbnails' for a while after they asked.
         assertEquals(7, l.playbackRoom(tb, 9))
         now += ConnectionLedger.THUMB_WANT_MS
         assertEquals(8, l.playbackRoom(tb, 9))

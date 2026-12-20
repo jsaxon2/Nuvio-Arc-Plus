@@ -73,7 +73,7 @@ internal object Ebml {
     fun ascii(b: ByteArray, a: Int, e: Int): String = String(b, a, e - a, Charsets.ISO_8859_1).trimEnd('\u0000')
 }
 
-/** Matroska/WebM keyframe index from the first SeekHead and the Cues, through bounded range reads. */
+/** Matroska/WebM keyframe index from the SeekHeads and the Cues, through bounded range reads. */
 internal object MkvIndexReader {
     const val ID_EBML = 0x1A45DFA3L
     private const val ID_DOCTYPE = 0x4282L
@@ -121,21 +121,34 @@ internal object MkvIndexReader {
     const val HEAD_BYTES = 256 * 1024
     private const val MAX_META_ELEMENT = 4 * 1024 * 1024
     private const val MAX_CUES = 16 * 1024 * 1024
+    private const val MAX_SEEKHEAD = 1024 * 1024
+    private const val SEEKHEAD_PROBE = 8 * 1024
+    private const val MAX_SEEKHEAD_HOPS = 4
     /** Fork: how much of a file's end is searched for Cues no SeekHead names. */
     private const val TAIL_SCAN = 2L * 1024 * 1024
 
     fun looksLikeMatroska(head: ByteArray): Boolean =
         head.size >= 4 && Ebml.uint(head, 0, 4) == ID_EBML
 
-    private class Top(val segData: Int, val seek: Map<Long, Long>, val info: ByteArray?, val tracks: ByteArray?, val cues: ByteArray?)
+    /** [seek] has absolute positions; [moreSeekHeads] are SeekHeads the ones in the header point to. */
+    private class Top(
+        val segData: Int,
+        val seek: Map<Long, Long>,
+        val info: ByteArray?,
+        val tracks: ByteArray?,
+        val cues: ByteArray?,
+        val seekHeadsRead: Set<Long>,
+        val moreSeekHeads: List<Long>,
+    )
 
     /** Length and video track from Info and Tracks alone, before any Cues are read. */
     class Peek(val durationUs: Long, val video: VideoTrack)
 
     fun peek(reader: RangeReader, head: ByteArray): Peek {
         val t = top(head)
-        val info = t.info ?: t.seek[ID_INFO]?.let { fetchElement(reader, it, ID_INFO, MAX_META_ELEMENT) }
-        val tracks = t.tracks ?: t.seek[ID_TRACKS]?.let { fetchElement(reader, it, ID_TRACKS, MAX_META_ELEMENT) }
+        val seek = if (needsMoreSeek(t, withCues = false)) chainedSeek(reader, t) else t.seek
+        val info = t.info ?: seek[ID_INFO]?.let { fetchElement(reader, it, ID_INFO, MAX_META_ELEMENT) }
+        val tracks = t.tracks ?: seek[ID_TRACKS]?.let { fetchElement(reader, it, ID_TRACKS, MAX_META_ELEMENT) }
         if (info == null || tracks == null) throw UnsupportedMediaException("Info/Tracks not found")
         val (tcScale, duration) = infoValues(info)
         return Peek((duration * tcScale / 1000.0).toLong(), parseVideoTrack(tracks))
@@ -154,7 +167,7 @@ internal object MkvIndexReader {
     fun read(reader: RangeReader, head: ByteArray): MediaIndex {
         val t = top(head)
         val segData = t.segData
-        val seek = t.seek
+        val seek = if (needsMoreSeek(t, withCues = true)) chainedSeek(reader, t) else t.seek
         var info = t.info
         var tracks = t.tracks
         var cues = t.cues
@@ -163,9 +176,8 @@ internal object MkvIndexReader {
         if (info == null || tracks == null) throw UnsupportedMediaException("Info/Tracks not found")
         if (cues == null) {
             cues = seek[ID_CUES]?.let { fetchElement(reader, it, ID_CUES, MAX_CUES) }
-                ?: cuesFromSecondSeekHead(reader, seek, segData.toLong())
                 ?: cuesFromTail(reader)
-                ?: throw UnsupportedMediaException("no Cues referenced by the SeekHead")
+                ?: throw UnsupportedMediaException("no Cues referenced by any SeekHead")
         }
 
         val (tcScale, duration) = infoValues(info)
@@ -200,20 +212,16 @@ internal object MkvIndexReader {
         val segData = ebmlEnd + seg[1].toInt() + segSize[1].toInt()
 
         val seek = HashMap<Long, Long>()
+        val seekHeadsRead = HashSet<Long>()
+        val moreSeekHeads = ArrayList<Long>()
         var info: ByteArray? = null
         var tracks: ByteArray? = null
         var cues: ByteArray? = null
         for (el in Ebml.children(head, segData, head.size)) {
             when (el.id) {
-                ID_SEEKHEAD -> for (s in Ebml.children(head, el.dataStart, el.dataEnd)) {
-                    if (s.id != ID_SEEK) continue
-                    var target = -1L
-                    var pos = -1L
-                    for (f in Ebml.children(head, s.dataStart, s.dataEnd)) {
-                        if (f.id == ID_SEEKID) target = Ebml.uint(head, f.dataStart, f.dataEnd)
-                        else if (f.id == ID_SEEKPOS) pos = Ebml.uint(head, f.dataStart, f.dataEnd)
-                    }
-                    if (target >= 0 && pos >= 0 && target !in seek) seek[target] = segData + pos
+                ID_SEEKHEAD -> {
+                    seekHeadsRead.add(el.headerStart.toLong())
+                    addSeekEntries(head, el.dataStart, el.dataEnd, segData.toLong(), seek, moreSeekHeads)
                 }
                 ID_INFO -> info = head.copyOfRange(el.dataStart, el.dataEnd)
                 ID_TRACKS -> tracks = head.copyOfRange(el.dataStart, el.dataEnd)
@@ -221,29 +229,64 @@ internal object MkvIndexReader {
             }
             if (el.id == ID_CLUSTER) break
         }
-        return Top(segData, seek, info, tracks, cues)
+        return Top(segData, seek, info, tracks, cues, seekHeadsRead, moreSeekHeads)
     }
 
-    /**
-     * Fork: the first SeekHead may only point at a second one (at the end of the file) that names the Cues. Without
-     * this an episode with its index there got no thumbnails and no stats line.
-     */
-    private fun cuesFromSecondSeekHead(reader: RangeReader, seek: Map<Long, Long>, segData: Long): ByteArray? {
-        val at = seek[ID_SEEKHEAD] ?: return null
-        val second = runCatching { fetchElement(reader, at, ID_SEEKHEAD, MAX_META_ELEMENT) }.getOrNull() ?: return null
-        for (s in Ebml.children(second, 0, second.size)) {
+    private fun needsMoreSeek(t: Top, withCues: Boolean): Boolean =
+        (t.info == null && ID_INFO !in t.seek) || (t.tracks == null && ID_TRACKS !in t.seek) ||
+            (withCues && t.cues == null && ID_CUES !in t.seek)
+
+    /** Seek entries of one SeekHead body; entries already known win, links to other SeekHeads go to [links]. */
+    private fun addSeekEntries(
+        b: ByteArray, start: Int, end: Int, segData: Long, seek: MutableMap<Long, Long>, links: MutableList<Long>,
+    ) {
+        for (s in Ebml.children(b, start, end)) {
             if (s.id != ID_SEEK) continue
             var target = -1L
             var pos = -1L
-            for (f in Ebml.children(second, s.dataStart, s.dataEnd)) {
-                if (f.id == ID_SEEKID) target = Ebml.uint(second, f.dataStart, f.dataEnd)
-                else if (f.id == ID_SEEKPOS) pos = Ebml.uint(second, f.dataStart, f.dataEnd)
+            for (f in Ebml.children(b, s.dataStart, s.dataEnd)) {
+                if (f.id == ID_SEEKID) target = Ebml.uint(b, f.dataStart, f.dataEnd)
+                else if (f.id == ID_SEEKPOS) pos = Ebml.uint(b, f.dataStart, f.dataEnd)
             }
-            if (target == ID_CUES && pos >= 0) {
-                return runCatching { fetchElement(reader, segData + pos, ID_CUES, MAX_CUES) }.getOrNull()
-            }
+            if (target < 0 || pos < 0) continue
+            if (target == ID_SEEKHEAD) links.add(segData + pos)
+            else if (target !in seek) seek[target] = segData + pos
         }
-        return null
+    }
+
+    /**
+     * Follows SeekHeads the header's SeekHead points to. Muxers that write the Cues after the clusters often list
+     * them only in a second SeekHead at the end of the file: one small read each.
+     */
+    private fun chainedSeek(reader: RangeReader, t: Top): Map<Long, Long> {
+        val seek = HashMap(t.seek)
+        val read = HashSet(t.seekHeadsRead)
+        val pending = ArrayDeque(t.moreSeekHeads)
+        var hops = 0
+        while (pending.isNotEmpty() && hops < MAX_SEEKHEAD_HOPS) {
+            val pos = pending.removeFirst()
+            if (!read.add(pos)) continue
+            if (reader.totalLength in 1..pos) continue
+            hops++
+            val body = fetchSmallElement(reader, pos, ID_SEEKHEAD, MAX_SEEKHEAD) ?: continue
+            val links = ArrayList<Long>()
+            addSeekEntries(body, 0, body.size, t.segData.toLong(), seek, links)
+            pending.addAll(links)
+        }
+        return seek
+    }
+
+    /** One probe read that usually holds the whole element; null when the position holds something else. */
+    private fun fetchSmallElement(reader: RangeReader, pos: Long, expectedId: Long, cap: Int): ByteArray? {
+        val probe = reader.read(pos, SEEKHEAD_PROBE)
+        val id = Ebml.readId(probe, 0) ?: return null
+        if (id[0] != expectedId) return null
+        val size = Ebml.readSize(probe, id[1].toInt()) ?: return null
+        if (size[0] == Ebml.UNKNOWN_SIZE || size[0] > cap || size[0] <= 0) return null
+        val data = (id[1] + size[1]).toInt()
+        val end = data + size[0].toInt()
+        return if (end <= probe.size) probe.copyOfRange(data, end)
+        else ThumbReads.readExact(reader, pos + data, size[0].toInt())
     }
 
     /**

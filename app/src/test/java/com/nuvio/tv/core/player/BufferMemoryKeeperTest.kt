@@ -148,7 +148,7 @@ class BufferMemoryKeeperTest {
         val k = keeper(customControl(budgetMb = 300))
         // No cap: the reserve comes off the budget.
         assertEquals(779L * mb, k.thumbReservedCap(929L * mb, -1L, 150L * mb, 100L * mb))
-        // Pressure had capped it to 677 MB (Box R, swap full): the reserve still frees 150 MB more.
+        // Pressure had capped it to 677 MB: the reserve still frees 150 MB more.
         assertEquals(527L * mb, k.thumbReservedCap(929L * mb, 677L * mb, 150L * mb, 100L * mb))
         // Never below the floor, and no reserve leaves the cap alone.
         assertEquals(100L * mb, k.thumbReservedCap(929L * mb, 200L * mb, 150L * mb, 100L * mb))

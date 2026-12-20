@@ -33,9 +33,9 @@ internal class CopySourceBook(private val memory: HardwareFailureMemory, private
         const val SLOW = 0.5
         const val SLOW_OPEN_MS = 30_000L
         const val SLOW_INDEX_MS = 8_000L
-        /** Fork: _3 drops the counts saved before [MAX_SCORE] (one pass had put 46.6 on Torrentio's TorBox copies). */
+        /** _3 drops the counts saved before [MAX_SCORE]. */
         private const val KEY = "copy_sources_3"
-        /** Fork: the most a source can owe; a burst of failures in one pass used to bury it for a month. */
+        /** The most a source can owe, so a burst of failures in one pass cannot bury it for a month. */
         const val MAX_SCORE = 2.0
         private const val MAX_SOURCES = 64
         private val CONTROL = Regex("[\t\n\r|]")
@@ -565,9 +565,8 @@ internal class CopyHeadStart(
 }
 
 /**
- * Fork: per title, the copies (by file size) that fit it or did not, kept across runs. A film opened again went
- * through its copies from the top: the wrong cuts first, its three TorBox adds spent before the copy that had fitted.
- * Now the copy that fitted is tried first and the ones that did not come last.
+ * Per title, the copies (by file size) that fitted it or did not, kept across runs: a film opened again tries the copy
+ * that fitted first and the ones that did not last.
  */
 internal class CopyFits(private val memory: HardwareFailureMemory, private val now: () -> Long) {
     companion object {

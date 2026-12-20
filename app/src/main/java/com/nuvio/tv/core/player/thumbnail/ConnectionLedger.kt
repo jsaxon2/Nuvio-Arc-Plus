@@ -219,7 +219,7 @@ internal class ConnectionLedger(
         const val SLOT_WAIT_MS = 30_000L
         /** Header and index reads wait less, and the engine gives up after a few. */
         const val START_SLOT_WAIT_MS = 5_000L
-        /** Fork: how long after a thumbnail request asked that playback still leaves it a connection. */
+        /** How long after a thumbnail request asked that playback still leaves it a connection. */
         const val THUMB_WANT_MS = 60_000L
         const val HEALTH_TTL_MS = 10_000L
         /** How long the stream list's "nothing plays" holds without being renewed or ended. */
@@ -289,11 +289,10 @@ internal class ConnectionLedger(
         /** Thumbnail requests at once at most, whatever the budget allows. */
         var thumbCap = UNLIMITED
         var lastThumbAtMs = Long.MIN_VALUE
-        /** Fork: when a thumbnail request last asked for this server (elapsed clock). */
         var thumbWantedAtMs = Long.MIN_VALUE
     }
 
-    /** Fork: thumbnails are using or asking for this server, so playback leaves one connection of a known total. */
+    /** Thumbnails are using or asking for this server, so playback leaves one connection of a known total. */
     private fun thumbsWanted(e: Entry, now: Long): Boolean =
         e.thumbs > 0 || (e.thumbWantedAtMs != Long.MIN_VALUE && now - e.thumbWantedAtMs < THUMB_WANT_MS)
 
@@ -382,7 +381,6 @@ internal class ConnectionLedger(
         return lock.withLock {
             val e = entries[key]
             val others = if (own >= 0 && e != null) (e.playback - e.streams - own).coerceAtLeast(0) else 0
-            // Fork: with thumbnails wanted, one connection stays theirs even between their requests.
             val thumbs = e?.let { if (thumbsWanted(it, clock())) maxOf(it.thumbs, 1) else it.thumbs } ?: 0
             minOf(want, total - thumbs - others).coerceAtLeast(1)
         }
@@ -599,9 +597,8 @@ internal class ConnectionLedger(
         val yielding = yielding(now)
         val live = e.playback - if (yielding) e.streams else 0
         val slots = minOf(b.thumbSlots(playbackOf(e), live, quiet(e, now, yielding), yielding), e.thumbCap)
-        // Fork: playback asking for every connection (a speed-up at the server's total) leaves thumbnails none for the
-        // whole film. Once playback is running with a live count, where the total is known and a connection is really
-        // free, thumbnails get one. Before playback opens its requests, its whole setting stays reserved.
+        // Playback asking for the server's whole total would leave thumbnails nothing for the film: once it runs and
+        // a connection is really free, thumbnails get one.
         val total = LedgerKey.knownTotal(key)
         val running = e.downloads != null && e.playback > 0
         return if (slots <= 0 && running && total != null && e.thumbCap > 0 && e.playback + e.thumbs < total) 1 else slots

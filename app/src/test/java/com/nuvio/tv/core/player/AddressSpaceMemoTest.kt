@@ -3,14 +3,13 @@ package com.nuvio.tv.core.player
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** Fork: the memo outlives one player, so a film opened again on a 32-bit box keeps its buffer room. */
 class AddressSpaceMemoTest {
     private val mb = 1024L * 1024L
 
     @Test
     fun aFilmOpenedAgainReusesWhatTheLastPlayerGaveBack() {
         val memo = AddressSpaceMemo()
-        // Box R, first player: 790 MB held at 3390 MB of address space.
+        // First player: 790 MB held at 3390 MB of address space.
         assertEquals(0L, memo.reusableBytes(790 * mb, 3390))
         // Player closed and a new one opened: nothing held yet, the address space only fell to 3280 MB.
         assertEquals(680 * mb, memo.reusableBytes(0L, 3280))

@@ -212,7 +212,7 @@ internal object TorboxTime {
 internal class TorboxAddLimits {
     companion object {
         const val PER_TITLE = 3
-        /** Fork: added copies TorBox gave no link to, per title, before adds stop for it. */
+        /** Added copies TorBox gave no link to, per title, before adds stop for it. */
         const val NO_LINK_PER_TITLE = 5
 
         /** A TorBox answer that means no more adds: too many requests, or an account limit. */
@@ -241,10 +241,7 @@ internal class TorboxAddLimits {
         counts[title] = (counts[title] ?: 0) + 1
     }
 
-    /**
-     * Fork: an added copy TorBox gave no link to (removed again at once) does not count toward [PER_TITLE]: two of
-     * those spent Spider-Man's adds before the copy that fitted. At most [NO_LINK_PER_TITLE] of them per title.
-     */
+    /** An added copy TorBox gave no link to is removed at once and does not count toward [PER_TITLE]. */
     @Synchronized
     fun gaveNoLink(title: String) {
         counts[title] = ((counts[title] ?: 1) - 1).coerceAtLeast(0)

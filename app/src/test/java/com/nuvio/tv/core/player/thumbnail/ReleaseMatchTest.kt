@@ -253,7 +253,7 @@ class ReleaseMatchTest {
 
     @Test
     fun keyframesOnTheSameFrameAllThroughProveTheSameEdit() {
-        // Box R log: 2022 keyframes on the same frame, 695/703/624 by third.
+        // 2022 keyframes on the same frame, 695/703/624 by third.
         assertTrue(ReleaseMatch.provesSameEdit(ReleaseMatch.Shift(-560_000L, 2022, intArrayOf(695, 703, 624), 0)))
         // Enough to line up, not enough to skip the picture check.
         assertFalse(ReleaseMatch.provesSameEdit(ReleaseMatch.Shift(0L, 120, intArrayOf(40, 40, 40), 120)))

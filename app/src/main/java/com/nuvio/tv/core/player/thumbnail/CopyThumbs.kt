@@ -38,7 +38,7 @@ internal interface CopySources {
     /** Loads the source list now instead of once playback has settled in (usually a cache hit from the details page). */
     suspend fun loadNow() = Unit
 
-    /** Fork: every add-on has answered (the list may be read early, after the first). */
+    /** Every add-on has answered (the list may be read early, after the first). */
     suspend fun listComplete(): Boolean = true
 
     /**
@@ -53,10 +53,7 @@ internal interface CopySources {
      */
     suspend fun open(offer: CopyOffer): CopyLink?
 
-    /**
-     * Fork: why [offer] cannot be opened now whatever its source, or null. A TorBox copy that needs adding after this
-     * title's adds ran out was tried anyway, ~50 a second, each "no link" counted against Torrentio's copies.
-     */
+    /** Why [offer] cannot be opened now whatever its source (a TorBox add after this title's adds ran out), or null. */
     fun notOpenable(offer: CopyOffer): String? = null
 
     /** Whether [offer]'s server is known to send many keyframes in one request; null when not known. */
@@ -224,7 +221,7 @@ internal class CopyPass(
         const val LIST_POLL_MS = 250L
         const val OPEN_TIMEOUT_MS = 45_000L
         const val MAX_OPENS = 4
-        /** Fork: copies turned down for their length (another cut) that do not count toward [MAX_OPENS]. */
+        /** Copies turned down for their length (another cut) that do not count toward [MAX_OPENS]. */
         const val MAX_CUT_MISSES = 4
         const val MAX_BYTES = 200L * 1024 * 1024
         const val READY_PICTURES = 12
@@ -243,7 +240,7 @@ internal class CopyPass(
         const val NO_SLOT_TRIES = 10
         const val MAX_REJECT_LOGS = 12
         const val PROGRESS_LOG_EVERY = 60
-        /** Fork: wait before a picture swap held back just before its decode is tried again. */
+        /** Wait before a picture held back for swap just before its decode is tried again. */
         const val SWAP_RETRY_MS = 2_000L
         const val OWN_DECODER = "the 4K thumbnail decoder to be let go"
     }
@@ -254,7 +251,7 @@ internal class CopyPass(
 
     private class Unusable(why: String) : Exception(why)
 
-    /** Fork: the keyframe line-up of the copy being opened, null when none stood out. */
+    /** The keyframe line-up of the copy being opened, null when none stood out. */
     @Volatile private var lineUpShift: ReleaseMatch.Shift? = null
 
     /** Copy lengths whose keyframes followed no one shift: another cut, so another copy of that length is too. */
@@ -340,7 +337,7 @@ internal class CopyPass(
     @Volatile private var stopping = false
     @Volatile private var rejectedKey: String? = null
     @Volatile private var confirmedKey: String? = null
-    /** Fork: the file length of the copy being tried, for [CopyFits]. */
+    /** The file length of the copy being tried, for [CopyFits]. */
     @Volatile private var triedLength = -1L
 
     private fun noteFit(fileLength: Long, fits: Boolean) {
@@ -575,12 +572,10 @@ internal class CopyPass(
             if (reasons.isNotEmpty()) Log.i(TAG, "not used: " + CopyChoice.reasonTally(reasons))
             val ordered = CopyChoice.order(usable.filter { o -> firstOffer == null || !CopyFirst.sameOffer(o, firstOffer) },
                 own.usenet, own.durationMs, own.awayServer, penalised = { book?.penalised(it) == true }) { sources.multiRange(it) }
-            // Fork: the copy that fitted this title before first, the ones that did not last.
             return fitsBook?.let { f -> runCatching { f.reorder(own.identity, ordered) }.getOrNull() } ?: ordered
         }
         var ranked = rank(offers)
-        // Fork: the list can be read when the first add-on answers (playback resumed from Continue watching loads it
-        // then); a copy from an add-on still answering was missed, and the pass ended for the whole film.
+        // The list may have been read when the first add-on answered: wait for the rest before giving up.
         if (ranked.isEmpty() && !stopping && !listCompleteNow()) {
             Log.i(TAG, "no copy among the ${offers.offers.size} sources listed so far - waiting for the other add-ons")
             if (awaitListComplete()) {
@@ -595,7 +590,6 @@ internal class CopyPass(
         else Log.i(TAG, "${ranked.size} ${if (first != null) "other " else ""}possible copies${sincePick()}, in order: " +
             ranked.take(5).joinToString("; ") { describe(it) })
         for (offer in ranked) {
-            // Fork: a copy turned down for its length is known in a second: up to MAX_CUT_MISSES of those do not count.
             if (stopping || checks >= CopyChoice.MAX_TRIES || opens - minOf(cutMisses, MAX_CUT_MISSES) >= MAX_OPENS) break
             if (alreadyTurnedDown(offer)) continue
             if (attempt(offer)) return
@@ -644,7 +638,7 @@ internal class CopyPass(
     private suspend fun listCompleteNow(): Boolean =
         runCatching { sources.listComplete() }.onFailure { if (it is CancellationException) throw it }.getOrDefault(true)
 
-    /** Fork: true once every add-on has answered, false when the pass stopped or [LIST_WAIT_MS] went by first. */
+    /** True once every add-on has answered, false when the pass stopped or [LIST_WAIT_MS] went by first. */
     private suspend fun awaitListComplete(): Boolean {
         val deadline = SystemClock.elapsedRealtime() + LIST_WAIT_MS
         while (!stopping && SystemClock.elapsedRealtime() < deadline) {
@@ -779,15 +773,15 @@ internal class CopyPass(
             val rgb565 = runCatching { ImagePerformancePreferences(context).rgb565Enabled }.getOrDefault(true)
             val key = ThumbStore.copyKeyFor(own.identity, fileLength, own.pictureW, own.pictureH)
             if (own.store.verdictOn(key) == false) throw Unusable("its pictures did not match this title before")
-            // Fork: hundreds of keyframes on the same frame in every third is the same edit of the film; that is kept
-            // as the verdict, so its pictures need no own 4K pictures to confirm them. A small box makes those only
-            // while paused, and until then the copy could not carry on after the film was opened again.
+            // Hundreds of keyframes on the same frame in every third can only be the same edit: kept as the verdict,
+            // so its pictures need no own 4K pictures, which a small box makes only while paused.
             val shift = lineUpShift
             if (own.store.verdictOn(key) == null && shift != null && ReleaseMatch.provesSameEdit(shift)) {
                 own.store.noteVerdict(key, true)
                 noteFit(fileLength, true)
                 Log.i(TAG, "${offer.label}: ${shift.pairs} keyframes on the same frame - the same edit, no picture check")
             }
+            // Fork: a file the engine cannot read (m2ts) has no pictures to check a copy against; the same length is the proof.
             if (own.trustLength && own.store.verdictOn(key) == null && ratio != null) {
                 own.store.noteVerdict(key, true)
                 noteFit(fileLength, true)
@@ -866,7 +860,9 @@ internal class CopyPass(
         val confirmSet = confirm.toHashSet()
         val sameFrame = gaps.count { it.first in confirmSet && kotlin.math.abs(it.second) <= ReleaseMatch.SAME_FRAME_US }
         val order = confirm + UsenetCopy.screenFirst(
-            SeekGrid.latticeOrder(copyCount, STRIDES, anchor, LOCAL_BEFORE_SLOTS, LOCAL_AFTER_SLOTS), owners, own.screenStride)
+            SeekGrid.latticeOrder(copyCount, STRIDES, anchor, LOCAL_BEFORE_SLOTS, LOCAL_AFTER_SLOTS,
+                spread = if (own.screenStride > 1) 0 else SeekGrid.spreadStride(copyCount, STRIDES),
+                nearSlots = SeekGrid.SPREAD_NEAR_SLOTS), owners, own.screenStride)
             .filter { it !in confirmSet }
         val coarse = (0 until copyCount step STRIDES.first()).toList()
         val extractors = ArrayList<KeyframeExtractor>()
@@ -1015,10 +1011,8 @@ internal class CopyPass(
                         val au = got.getOrNull() ?: continue@work
                         // Fetched next to others, or swap ran low meanwhile: playback, memory and the other decoder
                         // are asked again before decoding.
-                        // Fork: the same floors as the decode gate in awaitReady - while the buffer gives back memory for
-                        // the copy the funded ones. Against the unfunded floor every fetched picture was dropped here,
-                        // unlogged, with swap just under it on a small box, and the copy looked idle.
-                        val fundedNow = !MemoryGovernor.isStrongBox && lastPlaying &&
+                        // The same floors as the decode gate: funded while the buffer gives back memory for the copy.
+                        val fundedNow = !MemoryGovernor.isStrongBox && MemoryGovernor.is32BitProcess && lastPlaying &&
                             com.nuvio.tv.core.player.BufferSizing.thumbMemoryReserveApplied
                         val pausedLight = pausedHeldAtGate && copyTier == DecodeTier.SW_UP_TO_1080P
                         val swapLow = !MemoryGovernor.swapAllows(funded = fundedNow, pausedLight = pausedLight).allowed
@@ -1026,10 +1020,8 @@ internal class CopyPass(
                             out = if (isRejected()) Outcome.REJECTED else Outcome.STOP
                             break@work
                         }
-                        val swapNow = MemoryGovernor.swapAllows(funded = fundedNow, pausedLight = pausedHeldAtGate &&
-                            copyTier == DecodeTier.SW_UP_TO_1080P)
+                        val swapNow = MemoryGovernor.swapAllows(funded = fundedNow, pausedLight = pausedLight)
                         if (swapLow && !swapNow.allowed) {
-                            // Put back and tried again, not dropped.
                             attempts[f.kf] = ((attempts[f.kf] ?: 1) - 1).coerceAtLeast(0)
                             again.addFirst(f.m)
                             Log.d(TAG, "swap low just before a decode (${swapNow.reason}) - trying that picture again")
@@ -1367,8 +1359,8 @@ internal class CopyPass(
                     OWN_DECODER
                 }
                 decoder != null -> run {
-                    // Fork: on a small box the buffer gives back memory while the copy decodes; its funded floors apply.
-                    val reserved = !MemoryGovernor.isStrongBox && s?.playing == true
+                    // On a small 32-bit box the buffer gives back memory while the copy decodes next to the film.
+                    val reserved = !MemoryGovernor.isStrongBox && MemoryGovernor.is32BitProcess && s?.playing == true
                     if (reserved) com.nuvio.tv.core.player.BufferSizing.noteThumbMemoryWanted()
                     // Fork: paused, the film's loading is held, so swap its read-ahead filled does not hold a light decode.
                     MemoryGovernor.allow(copyTier, decoderWarm = decoder.warm, addressSpace = true,

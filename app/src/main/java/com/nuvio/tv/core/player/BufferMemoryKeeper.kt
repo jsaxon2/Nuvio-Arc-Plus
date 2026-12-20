@@ -155,6 +155,7 @@ class BufferMemoryKeeper(
     fun detach() {
         detached = true
         boxShort = false
+        if (appliedThumbReserveMb > 0L) BufferSizing.thumbMemoryReserveApplied = false
         control.setAddressSpaceCapBytes(-1L)
         MemoryPressure.removeListener(trimListener)
         worker.run { tellCritical() }
@@ -593,7 +594,6 @@ class BufferMemoryKeeper(
     internal fun tendAddressSpace() {
         if (detached) return
         val usedMb = addressSpaceUsedMb() ?: return
-        // Fork: room left for thumbnail decodes while they ask (they check the same ceiling).
         val ceilingMb = addressSpaceCeilingMb() - BufferSizing.thumbAddressReserveMb()
         val budget = control.uncappedBudgetBytes.coerceAtLeast(0L)
         val held = control.bufferAllocator.totalBytesAllocated.toLong()
@@ -767,7 +767,6 @@ class BufferMemoryKeeper(
             paused < 0L -> roomCapBytes
             else -> minOf(paused, roomCapBytes)
         }
-        // Fork: a thumbnail copy decodes beside the film: the buffer gives back some memory for it.
         val pressure = thumbReservedCap(budget, roomed, appliedThumbReserveMb * MB, floorBytes)
         if (lentBytes <= 0L || lendingHeld) return pressure
         val floor = minOf(budget, maxOf(floorBytes, lendFloorBytes))
@@ -775,17 +774,14 @@ class BufferMemoryKeeper(
         return if (pressure < 0L) lent else minOf(pressure, lent)
     }
 
-    /**
-     * Fork: the cap with a thumbnail copy's reserve taken off. The reserve comes off the cap already in effect, not the
-     * budget: once memory pressure had capped the buffer below budget minus the reserve, the copy got no room at all.
-     */
+    /** The cap with a thumbnail copy's reserve taken off the cap already in effect, never below the floor. */
     internal fun thumbReservedCap(budget: Long, cap: Long, reserve: Long, floor: Long): Long {
         if (reserve <= 0L) return cap
         val base = if (cap < 0L) budget else minOf(cap, budget)
         return (base - reserve).coerceAtLeast(minOf(budget, floor))
     }
 
-    /** Fork: the thumbnail reserve in effect ([BufferSizing.thumbMemoryReserveMb]), applied when it changes. */
+    /** The thumbnail reserve in effect ([BufferSizing.thumbMemoryReserveMb]), applied when it changes. */
     @Volatile private var appliedThumbReserveMb = 0L
 
     private fun tendThumbReserve() {
@@ -1022,9 +1018,8 @@ class AddressSpaceMemo {
         private const val MB = 1024L * 1024L
 
         /**
-         * Fork: one memo for the whole process. The buffer a film gave back when its player closed keeps its address
-         * range too, and the next film's allocator fills it again; a memo per player saw that range as used, and on
-         * a 32-bit box (Box R) a film opened again in the same session got a 50 MB buffer and stalled.
+         * One memo for the process: the address range a closed player's buffer gave back stays with the allocator, and
+         * the next player can fill it again.
          */
         val forProcess = AddressSpaceMemo()
     }

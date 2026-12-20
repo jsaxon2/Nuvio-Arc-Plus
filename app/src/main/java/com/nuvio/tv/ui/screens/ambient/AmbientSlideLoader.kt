@@ -29,6 +29,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withContext
 
 private const val ITEMS_PER_CATALOG = 10
@@ -107,9 +108,9 @@ class AmbientSlideLoader @Inject constructor(
             skip = 0,
             skipStep = entry.catalog.skipStep(),
             supportsSkip = entry.catalog.supportsExtra("skip")
-        ).first { it !is NetworkResult.Loading }
+        ).firstOrNull { it !is NetworkResult.Loading }
         val row = (result as? NetworkResult.Success)?.data ?: run {
-            Log.w("AmbientMode", "catalog ${entry.key} gave ${result::class.simpleName}: ${(result as? NetworkResult.Error)?.message}")
+            Log.w("AmbientMode", "catalog ${entry.key} gave ${result?.let { it::class.simpleName }}: ${(result as? NetworkResult.Error)?.message}")
             return emptyList()
         }
         val visible = if (hideUnreleased) row.filterReleasedItems(LocalDate.now()) else row
