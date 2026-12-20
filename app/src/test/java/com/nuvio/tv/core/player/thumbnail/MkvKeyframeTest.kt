@@ -162,9 +162,10 @@ class MkvKeyframeTest {
         val m = build(withRelPos = true, cuesInSecondSeekHead = true, secondLinksBack = true)
         val head = BytesReader(m.bytes).read(0, 4096)
         val r = BytesReader(m.bytes)
-        val e = runCatching { MkvIndexReader.read(r, head) }.exceptionOrNull()
-        assertTrue(e is UnsupportedMediaException)
-        assertEquals(1, r.reads)
+        // Fork: the SeekHeads give up after one read; the search of the file's end then finds the Cues there.
+        val idx = MkvIndexReader.read(r, head)
+        assertEquals(3, idx.keyframes.count)
+        assertEquals(2, r.reads)
     }
 
     @Test
