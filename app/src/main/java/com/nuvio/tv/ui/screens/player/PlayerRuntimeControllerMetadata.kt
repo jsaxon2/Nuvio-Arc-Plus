@@ -546,7 +546,10 @@ internal fun PlayerRuntimeController.maybePrefetchNextEpisodeForBinge(
                 episode = nextVideo.episode,
                 bingeOverride = lookaheadBingeGroup,
                 type = type,
-                videoId = nextVideo.id
+                videoId = nextVideo.id,
+                originalLanguage = contentLanguage,
+                genres = metaGenres,
+                episodes = metaVideos
             )
         }
     )

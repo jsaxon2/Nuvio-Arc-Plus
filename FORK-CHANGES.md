@@ -135,11 +135,13 @@ tube. Unit tests are included where the logic is testable; the commit messages e
   on a 10 s grid of the player's length and picture, nothing is read from it, and a lighter copy of the same length
   (or PAL timing) makes every thumbnail, taken as the same film since the file has no pictures to check against.
   The stats line reads `m2ts copy 36%`. Paused with its loading held, a film's read-ahead parked in swap no longer
-  holds a copy's light (up to 1080p) decode while MemAvailable keeps 250 MB after it.
+  holds a copy's light (up to 1080p) decode while MemAvailable keeps 250 MB after it. Since Arc 1.2.0-arc.9 this
+  is Arc's own version; the stats line stays ours.
 - **Dropped frames are judged against the film's own rate**: some films drop frames by themselves (a 94 Mbit/s 4K
   Blu-ray on the Box R: 15 to 90 a minute with no decodes), and 10 near decodes stopped them for the rest of the
   viewing. Drops near decodes now count only above 1.5x the rate measured away from them, and a stop is lifted (at
-  the slowest pace, up to 3 times) once the film keeps dropping at least half as much with no decodes.
+  the slowest pace, up to 3 times) once the film keeps dropping at least half as much with no decodes. Since Arc
+  1.2.0-arc.9 this is Arc's own version.
 - **Release notes after an update**: the first start after any update (installed by the user, not only by the idle
   job) shows the "updated" banner once, with the installed version's notes read from its GitHub release (the idle
   job's notice used to show none). Settings > About > What's new opens those notes at any time.
@@ -166,7 +168,8 @@ tube. Unit tests are included where the logic is testable; the commit messages e
 - **Up-next card**: comes up at the set time and counts down to the end of the episode (paused with the
   video), then plays the next one; **Play now** plays it straight away, **Cancel** lets the episode finish.
   Thumbnail, episode, title and countdown over the two buttons; a glass panel with V2 buttons in the V2 look.
-  Left/right move between the buttons while it is up.
+  Left/right move between the buttons while it is up. In the last three seconds Arc's warm-up connects to the next
+  episode (Arc itself uses a 3 second countdown).
 - **Are you still watching? in the V2 look**: the up-next card's glass panel with V2 Continue and Exit buttons.
 - **Next-episode time before the end in 5 second steps** (0 to 3.5 min) instead of half minutes.
 
@@ -222,7 +225,7 @@ button style.
 
 ## This build only (not meant for Arc)
 
-- App name **Nuvio Arc+**, a **+** on the launcher icons, TV banners, in-app wordmark and intro lettering.
+- App name **Nuvio Arc+**, a **+** on the launcher icons, TV banners, in-app wordmark and intro lettering (both intros).
 - App id `com.nuvio.tv.test.jack` (so it installs next to Arc).
 - `scripts/install-tvs.ps1`: builds, installs on the TVs over adb and compiles the app fully.
 - **Its own updates, no issue reports**: Arc+ checks this repository's releases, never Arc's (each release

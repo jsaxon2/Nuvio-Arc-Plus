@@ -97,6 +97,7 @@ import com.nuvio.tv.ui.v2.components.nuvioControlSurface
 import com.nuvio.tv.R
 import com.nuvio.tv.ui.v2.components.arcSurface
 import com.nuvio.tv.ui.v2.components.SurfaceKind
+import com.nuvio.tv.ui.util.toAbsoluteAlignment
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -889,6 +890,24 @@ private fun EpisodeItem(
             verticalAlignment = Alignment.Top
         ) {
             // Thumbnail with episode badge
+            val context = LocalContext.current
+            // Fork: TVmaze's picture, then a scene from the show, when the episode's own is missing or broken.
+            val stillChoices = remember(episode.thumbnail, episode.thumbnailFallbacks) {
+                (listOfNotNull(episode.thumbnail?.takeIf { it.isNotBlank() }) + episode.thumbnailFallbacks).distinct()
+            }
+            var stillChoice by remember(stillChoices) { mutableStateOf(0) }
+            val still = stillChoices.getOrNull(stillChoice)
+            val thumbnailRequest = remember(context, still, shouldBlur) {
+                ImageRequest.Builder(context)
+                    .data(still)
+                    .crossfade(true)
+                    .apply {
+                        if (shouldBlur) {
+                            transformations(com.nuvio.tv.ui.util.BlurTransformation())
+                        }
+                    }
+                    .build()
+            }
             Box(
                 modifier = Modifier
                     .width(130.dp)
@@ -896,22 +915,9 @@ private fun EpisodeItem(
                     .clip(RoundedCornerShape(NuvioTheme.radii.md))
                     .background(com.nuvio.tv.ui.v2.components.arcSurfaceColor(NuvioTheme.colors.SurfaceVariant))
             ) {
-                // Fork: TVmaze's picture, then a scene from the show, when the episode's own is missing or broken.
-                val stillChoices = remember(episode.thumbnail, episode.thumbnailFallbacks) {
-                    (listOfNotNull(episode.thumbnail?.takeIf { it.isNotBlank() }) + episode.thumbnailFallbacks).distinct()
-                }
-                var stillChoice by remember(stillChoices) { mutableStateOf(0) }
                 AsyncImage(
                     onError = { if (stillChoice < stillChoices.size - 1) stillChoice++ },
-                    model = ImageRequest.Builder(LocalContext.current)
-                        .data(stillChoices.getOrNull(stillChoice))
-                        .crossfade(true)
-                        .apply {
-                            if (shouldBlur) {
-                                transformations(com.nuvio.tv.ui.util.BlurTransformation())
-                            }
-                        }
-                        .build(),
+                    model = thumbnailRequest,
                     contentDescription = episodeTitle,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop
@@ -978,7 +984,8 @@ private fun EpisodeItem(
             ) {
                 Text(
                     text = episodeTitle,
-                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.align(episodeTitle.contentTextDirection().toAbsoluteAlignment()),
+                    style = MaterialTheme.typography.titleMedium.copy(textDirection = episodeTitle.contentTextDirection()),
                     color = com.nuvio.tv.ui.v2.components.arcOriginalFocusContent(isFocused, NuvioTheme.colors.TextPrimary),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis

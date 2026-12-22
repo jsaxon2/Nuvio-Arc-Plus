@@ -335,7 +335,7 @@ internal object MemoryGovernor {
         tier: DecodeTier, decoderWarm: Boolean = false, funded: Boolean = false,
         addressSpace: Boolean = tier != DecodeTier.SW_UP_TO_1080P && tier != DecodeTier.HW,
         loadingHeld: Boolean = false,
-        pausedHeld: Boolean = false,
+        pausedLight: Boolean = false,
     ): GovernorVerdict {
         // When 4K may decode is the scheduler's rule, this only checks that it is affordable.
         if (addressSpace && !is64Bit && !decoderWarm) {
@@ -350,19 +350,19 @@ internal object MemoryGovernor {
             }
         }
         val mem = readMeminfo() ?: return GovernorVerdict(true, "meminfo unavailable")
-        val charge = if (decoderWarm) 0L else tier.rssMb.toLong()
-        val verdict = decodeVerdict(mem, charge, funded, lowRam, strongHardware)
-        return if (pausedHeld && pausedHoldFunds()) pausedLightDecode(verdict, mem, tier, charge) else verdict
+        val chargeMb = if (decoderWarm) 0L else tier.rssMb.toLong()
+        val verdict = decodeVerdict(mem, chargeMb, funded, lowRam, strongHardware)
+        return if (pausedLight && pausedHoldFunds()) pausedLightVerdict(verdict, mem, tier, chargeMb) else verdict
     }
 
     /**
-     * Fork: a paused film whose loading is held cannot grow under a decode, so swap it filled earlier with its read-ahead
-     * (a paused 4K film parks 600-700 MB there on a Box R) does not hold back a copy's light decode (up to 1080p) while
-     * MemAvailable keeps [TINY_SWAP_ROOM_AFTER_MB] after it, the rule TVs with almost no swap already use.
+     * Paused with the pause cap holding its loading, a film cannot grow under a decode, so the swap its read-ahead filled
+     * earlier (600-700 MB for a paused 4K film on a 2 GB box) does not hold back an HD copy's decode while MemAvailable
+     * keeps [TINY_SWAP_ROOM_AFTER_MB] after it, the room TVs with almost no swap already decode in.
      */
-    internal fun pausedLightDecode(verdict: GovernorVerdict, mem: Meminfo, tier: DecodeTier, chargeMb: Long): GovernorVerdict =
+    internal fun pausedLightVerdict(verdict: GovernorVerdict, mem: Meminfo, tier: DecodeTier, chargeMb: Long): GovernorVerdict =
         if (verdict.swapLow && tier == DecodeTier.SW_UP_TO_1080P && mem.availableMb - chargeMb >= TINY_SWAP_ROOM_AFTER_MB) {
-            GovernorVerdict(true, "ok paused: avail=${mem.availableMb} swapFree=${mem.swapFreeMb} (loading held)")
+            GovernorVerdict(true, "paused with loading held: MemAvailable ${mem.availableMb} MB, SwapFree ${mem.swapFreeMb} MB")
         } else verdict
 
     /**
@@ -442,8 +442,7 @@ internal object MemoryGovernor {
     fun swapAllows(funded: Boolean, pausedLight: Boolean = false): GovernorVerdict {
         val mem = readMeminfo() ?: return GovernorVerdict(true, "meminfo unavailable")
         val verdict = swapVerdict(mem, funded, lowRam, swapRoomStrong) ?: GovernorVerdict(true, "ok swapFree=${mem.swapFreeMb}")
-        // Fork: a copy's warm light decoder beside a paused film whose loading is held ([pausedLightDecode]).
-        return if (pausedLight && pausedHoldFunds()) pausedLightDecode(verdict, mem, DecodeTier.SW_UP_TO_1080P, 0L) else verdict
+        return if (pausedLight && pausedHoldFunds()) pausedLightVerdict(verdict, mem, DecodeTier.SW_UP_TO_1080P, 0L) else verdict
     }
 
     /** Below this SwapFree a smaller box closes its decoders rather than trimming them. */

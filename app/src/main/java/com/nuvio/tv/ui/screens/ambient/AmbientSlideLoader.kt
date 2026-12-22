@@ -14,6 +14,7 @@ import com.nuvio.tv.data.mediaserver.ServerCatalog
 import com.nuvio.tv.domain.model.AmbientModeSettings
 import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.domain.model.enabledAddons
+import com.nuvio.tv.domain.model.requiredExtraDefaults
 import com.nuvio.tv.domain.model.skipStep
 import com.nuvio.tv.domain.model.supportsExtra
 import com.nuvio.tv.domain.repository.AddonRepository
@@ -107,6 +108,7 @@ class AmbientSlideLoader @Inject constructor(
             type = entry.catalog.apiType,
             skip = 0,
             skipStep = entry.catalog.skipStep(),
+            extraArgs = entry.catalog.requiredExtraDefaults(),
             supportsSkip = entry.catalog.supportsExtra("skip")
         ).firstOrNull { it !is NetworkResult.Loading }
         val row = (result as? NetworkResult.Success)?.data ?: run {

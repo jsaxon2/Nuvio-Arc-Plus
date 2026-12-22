@@ -161,65 +161,96 @@ class PlaybackDecodePacerTest {
         assertEquals(0, p.stallStops)
     }
 
-    /** Fork: a film that drops 4 frames a minute by itself, sampled once a second from [from] to [to]. */
-    private fun PlaybackDecodePacer.playOwnDrops(from: Long, to: Long, start: Int, decodeEvery: Long = 0L): Pair<Int, List<Event>> {
-        var dropped = start
+    /**
+     * Plays seconds [from]..[to] with a drop every [dropEvery] s; a decode of this pass every [ownDecodeEvery] s and
+     * another pass's decode near when [otherNear]. Returns the counter and the events seen.
+     */
+    private fun PlaybackDecodePacer.play(
+        from: Long, to: Long, counter: Int, dropEvery: Long,
+        ownDecodeEvery: Long = 0L, otherNear: Boolean = false,
+    ): Pair<Int, List<Event>> {
+        var dropped = counter
         val events = ArrayList<Event>()
         for (t in from..to) {
-            if (decodeEvery > 0 && t % decodeEvery == 0L) decode(t * s, ms = 1 * s)
-            if (t % 15 == 0L) dropped++
-            observeDrops(t * s, dropped, excluded = false).takeIf { it != Event.NONE }?.let(events::add)
+            if (ownDecodeEvery > 0 && t % ownDecodeEvery == 0L) decode(t * s, ms = 1 * s)
+            if (t % dropEvery == 0L) dropped++
+            val e = observeDrops(t * s, dropped, excluded = false, otherDecodeNear = otherNear)
+            if (e != Event.NONE) events += e
         }
         return dropped to events
     }
 
-    @Test fun aFilmsOwnDropsDoNotStopDecodesOnceItsRateIsKnown() {
+    @Test fun dropsTheFilmMakesByItselfDoNotStopDecodes() {
         val p = PlaybackDecodePacer()
-        val (d, before) = p.playOwnDrops(0, 120, 0)                   // two minutes without decodes
-        assertTrue(before.isEmpty())
-        val (_, during) = p.playOwnDrops(121, 300, d, decodeEvery = 4)  // the same rate with decodes
-        assertFalse(Event.STOPPED_DROPS in during)
-        assertTrue(p.allows(settleTarget = false))
+        val (d, clean) = p.play(0, 120, 0, dropEvery = 15)
+        assertTrue(clean.isEmpty())
+        val (_, decoding) = p.play(121, 300, d, dropEvery = 15, ownDecodeEvery = 4)
+        assertFalse(Event.STOPPED_DROPS in decoding)
+        assertFalse(Event.SLOWER in decoding)
+        assertTrue(p.allows(false))
     }
 
-    @Test fun aDropStopIsLiftedWhenTheFilmKeepsDroppingWithoutDecodes() {
+    @Test fun dropsBeyondTheFilmsOwnRateStillStopDecodes() {
         val p = PlaybackDecodePacer()
-        var dropped = 0
+        val (d, _) = p.play(0, 120, 0, dropEvery = 30)
+        val (_, decoding) = p.play(121, 300, d, dropEvery = 2, ownDecodeEvery = 2)
+        assertTrue(Event.STOPPED_DROPS in decoding)
+        assertFalse(p.allows(false))
+    }
+
+    @Test fun anotherPassesDecodesDoNotTeachTheFilmsOwnRate() {
+        val p = PlaybackDecodePacer()
+        val (d, _) = p.play(0, 120, 0, dropEvery = 3, otherNear = true)
+        val (_, decoding) = p.play(121, 300, d, dropEvery = 3, ownDecodeEvery = 1)
+        assertTrue(Event.STOPPED_DROPS in decoding)
+
+        val q = PlaybackDecodePacer()
+        val (e, _) = q.play(0, 120, 0, dropEvery = 3)
+        val (_, decodingQ) = q.play(121, 300, e, dropEvery = 3, ownDecodeEvery = 1)
+        assertFalse(Event.STOPPED_DROPS in decodingQ)
+    }
+
+    @Test fun aDropStopLiftsWhenTheFilmKeepsDroppingWithoutDecodes() {
+        val p = PlaybackDecodePacer()
         p.observeDrops(0, 0, false)
-        var t = 0L
-        var stopped = false
-        while (!stopped && t < 120) {                                  // decodes with drops: stops
-            t++
-            p.decode(t * s, ms = 1 * s)
-            if (t % 3 == 0L) dropped++
-            stopped = p.observeDrops(t * s, dropped, false) == Event.STOPPED_DROPS
-        }
-        assertTrue(stopped)
-        assertFalse(p.allows(settleTarget = false))
-        var lifted = false
-        while (!lifted && t < 400) {                                   // no decodes, the film keeps dropping
-            t++
-            if (t % 3 == 0L) dropped++
-            lifted = p.observeDrops(t * s, dropped, false) == Event.RESUMED_AFTER_DROPS
-        }
-        assertTrue(lifted)
-        assertTrue(p.allows(settleTarget = false))
+        val (d, decoding) = p.play(1, 120, 0, dropEvery = 3, ownDecodeEvery = 1)
+        assertTrue(Event.STOPPED_DROPS in decoding)
+        assertFalse(p.allows(false))
+        val (_, after) = p.play(121, 300, d, dropEvery = 3)
+        assertTrue(Event.RESUMED_AFTER_DROPS in after)
+        assertTrue(p.allows(false))
         assertEquals(1, p.dropLifts)
+        assertEquals(PlaybackDecodePacer.MAX_LEVEL, p.level)
     }
 
     @Test fun aDropStopStaysWhenTheFilmIsCleanWithoutDecodes() {
         val p = PlaybackDecodePacer()
-        var dropped = 0
         p.observeDrops(0, 0, false)
-        var t = 0L
-        while (p.allows(false) && t < 120) {
-            t++
-            p.decode(t * s, ms = 1 * s)
-            if (t % 3 == 0L) dropped++
-            p.observeDrops(t * s, dropped, false)
-        }
+        val (d, decoding) = p.play(1, 120, 0, dropEvery = 3, ownDecodeEvery = 1)
+        assertTrue(Event.STOPPED_DROPS in decoding)
+        for (t in 121L..500L) assertEquals(Event.NONE, p.observeDrops(t * s, d, false))
         assertFalse(p.allows(false))
-        for (u in t + 1..t + 300) assertEquals(Event.NONE, p.observeDrops(u * s, dropped, false))
+        assertEquals(0, p.dropLifts)
+    }
+
+    @Test fun aDropStopLiftsAtMostThreeTimes() {
+        val p = PlaybackDecodePacer()
+        p.observeDrops(0, 0, false)
+        var dropped = 0
+        var t = 1L
+        repeat(PlaybackDecodePacer.MAX_DROP_LIFTS + 1) {
+            for (u in t until t + 120) {                 // 5 a second with decodes
+                p.decode(u * s, ms = 1 * s)
+                dropped += 5
+                p.observeDrops(u * s, dropped, false)
+            }
+            for (u in t + 120 until t + 300) {           // 3 a second without
+                dropped += 3
+                p.observeDrops(u * s, dropped, false)
+            }
+            t += 300
+        }
+        assertEquals(PlaybackDecodePacer.MAX_DROP_LIFTS, p.dropLifts)
         assertFalse(p.allows(false))
     }
 }

@@ -1,24 +1,24 @@
 package com.nuvio.tv.core.player.thumbnail
 
-/** Fork: names a container the thumbnails cannot read, from the file's first bytes, for the log and the stats screen. */
+/** Names, from a file's first bytes, a transport stream the thumbnails cannot index, for the log. */
 internal object ThumbContainers {
-    private const val TS_SYNC = 0x47.toByte()
+    private const val SYNC = 0x47.toByte()
 
-    /** "m2ts" for a Blu-ray stream (192-byte packets), "MPEG-TS" for 188-byte ones, else "this container". */
-    fun describe(head: ByteArray): String = when {
-        syncEvery(head, start = 4, packet = 192) -> "m2ts"
-        syncEvery(head, start = 0, packet = 188) -> "MPEG-TS"
-        else -> "this container"
+    /** "m2ts" for 192-byte Blu-ray packets, "MPEG-TS" for 188-byte ones, null for anything else. */
+    fun describe(head: ByteArray): String? = when {
+        syncsEvery(head, first = 4, packet = 192) -> "m2ts"
+        syncsEvery(head, first = 0, packet = 188) -> "MPEG-TS"
+        else -> null
     }
 
-    private fun syncEvery(head: ByteArray, start: Int, packet: Int): Boolean {
-        var checked = 0
-        var at = start
-        while (at < head.size && checked < 8) {
-            if (head[at] != TS_SYNC) return false
-            checked++
+    private fun syncsEvery(head: ByteArray, first: Int, packet: Int): Boolean {
+        var seen = 0
+        var at = first
+        while (at < head.size && seen < 8) {
+            if (head[at] != SYNC) return false
+            seen++
             at += packet
         }
-        return checked >= 4
+        return seen >= 4
     }
 }

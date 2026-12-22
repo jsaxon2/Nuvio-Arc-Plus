@@ -10,6 +10,10 @@ import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.core.player.AutoPlaySelection
 import com.nuvio.tv.core.player.PlayerSessionTracker
 import com.nuvio.tv.core.player.StreamAutoPlaySelector
+import com.nuvio.tv.core.streamrules.AutoPlayRules
+import com.nuvio.tv.core.streamrules.Purpose
+import com.nuvio.tv.core.streamrules.StreamChoice
+import com.nuvio.tv.core.streamrules.StreamRules
 import com.nuvio.tv.core.stream.StreamListHandOver
 import com.nuvio.tv.core.stream.StreamPrefetchCache
 import com.nuvio.tv.data.local.PlayerSettings
@@ -29,6 +33,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -96,16 +101,8 @@ private fun PlayerRuntimeController.publishSourceBadges(
         val updatedAll = current.sourceAllStreams.map { s ->
             if (s.addonGroupName in addons) badgedByKey[s.sourceBadgeMergeKey()] ?: s else s
         }
-        val selectedAddon = current.sourceSelectedAddonFilter
-        val fullFiltered = updatedAll.filterByAddon(selectedAddon)
-        sourceFilterFullList = fullFiltered
-        val pageEnd = current.sourceFilteredStreams.size.coerceAtMost(fullFiltered.size)
-            .coerceAtLeast(SOURCE_FILTER_PAGE_SIZE.coerceAtMost(fullFiltered.size))
-        current.copy(
-            sourceAllStreams = updatedAll,
-            sourceFilteredStreams = if (pageEnd >= fullFiltered.size) fullFiltered
-                else fullFiltered.subList(0, pageEnd)
-        )
+        current.copy(sourceAllStreams = updatedAll)
+            .withSourceCut(this, sourceList.cut(updatedAll, current.sourceSelectedAddonFilter))
     }
 }
 
@@ -131,7 +128,7 @@ internal fun PlayerRuntimeController.scheduleEpisodeBadgeApplication() {
     }
 }
 
-private fun Stream.sourceBadgeMergeKey(): String {
+internal fun Stream.sourceBadgeMergeKey(): String {
     infoHash?.lowercase()?.let { return "$addonName|$it:${fileIdx ?: ""}" }
     val playableUrl = url ?: clientResolve?.let { resolve ->
         resolve.stream?.raw?.filename ?: resolve.infoHash
@@ -233,6 +230,7 @@ internal fun PlayerRuntimeController.clearSourceStreams() {
     sourceBadgedAddonNames = emptySet()
     sourceFilterFullList = emptyList()
     sourceThumbnailCopyStreams = emptyList()
+    sourceList.reset()
     _uiState.update {
         it.copy(
             isLoadingSourceStreams = false,
@@ -330,6 +328,15 @@ internal fun PlayerRuntimeController.loadSourceStreams(forceRefresh: Boolean, ba
         val installedAddonNames = installedAddonOrder.toSet()
         val preferredServerNames = serverStreams.preferredSourceNames(type, vid)
         var debridPreparationLaunched = false
+        sourceList.rules = com.nuvio.tv.core.player.AutoPlaySelection.rulesFor(
+            AutoPlayRules.from(playerSettingsDataStore.playerSettings.first(), installedAddonNames),
+            runCatching { debridSettingsDataStore.settings.first().streamPreferences }.getOrNull(),
+            streamRulesFor(vid, seasonArg, episodeArg)
+        )
+        sourceList.runtimeMs = expectedRuntimeMinutes?.takeIf { it > 0 }?.let { it * 60_000L }
+        sourceList.originalLanguage = contentLanguage
+        sourceList.anime = com.nuvio.tv.core.streamrules.TitleKind.isAnime(type, metaGenres, vid)
+        sourceList.airingSeason = airingSeason()
 
         // On resume, skip chip reset — keep existing chip statuses
         if (!isResume) {
@@ -408,7 +415,8 @@ internal fun PlayerRuntimeController.loadSourceStreams(forceRefresh: Boolean, ba
                             availableAddons
                         }
                         val selectedAddon = it.sourceSelectedAddonFilter?.takeIf { name -> name in mergedAvailableAddons }
-                        val filteredStreams = badgePreserved.filterByAddon(selectedAddon)
+                        val sourceCut = sourceList.cut(badgePreserved, selectedAddon)
+                        val filteredStreams = sourceCut.streams
                         sourceFilterFullList = filteredStreams
                         val paginatedStreams = if (filteredStreams.size > SOURCE_FILTER_PAGE_SIZE) {
                             filteredStreams.subList(0, SOURCE_FILTER_PAGE_SIZE)
@@ -419,6 +427,7 @@ internal fun PlayerRuntimeController.loadSourceStreams(forceRefresh: Boolean, ba
                             isLoadingSourceStreams = true,
                             sourceAllStreams = badgePreserved,
                             sourceFilteredStreams = paginatedStreams,
+                            sourceListView = sourceCut.view,
                             sourceSelectedAddonFilter = selectedAddon,
                             sourceAvailableAddons = mergedAvailableAddons,
                             sourceChips = mergeSourceChipStatuses(
@@ -524,16 +533,8 @@ private fun PlayerRuntimeController.replacePreparedSourceStream(
         if (updatedStreams == state.sourceAllStreams) {
             state
         } else {
-            val selectedAddon = state.sourceSelectedAddonFilter
-            val fullFiltered = updatedStreams.filterByAddon(selectedAddon)
-            sourceFilterFullList = fullFiltered
-            val pageEnd = state.sourceFilteredStreams.size.coerceAtMost(fullFiltered.size)
-                .coerceAtLeast(SOURCE_FILTER_PAGE_SIZE.coerceAtMost(fullFiltered.size))
-            state.copy(
-                sourceAllStreams = updatedStreams,
-                sourceFilteredStreams = if (pageEnd >= fullFiltered.size) fullFiltered
-                    else fullFiltered.subList(0, pageEnd)
-            )
+            state.copy(sourceAllStreams = updatedStreams)
+                .withSourceCut(this, sourceList.cut(updatedStreams, state.sourceSelectedAddonFilter))
         }
     }
 }
@@ -555,7 +556,8 @@ internal fun PlayerRuntimeController.dismissSourcesPanel() {
 
 internal fun PlayerRuntimeController.filterSourceStreamsByAddon(addonName: String?) {
     val allStreams = _uiState.value.sourceAllStreams
-    val fullFiltered = allStreams.filterByAddon(addonName)
+    val sourceCut = sourceList.cut(allStreams, addonName)
+    val fullFiltered = sourceCut.streams
     sourceFilterFullList = fullFiltered
     val paginatedStreams = if (fullFiltered.size > SOURCE_FILTER_PAGE_SIZE) {
         fullFiltered.subList(0, SOURCE_FILTER_PAGE_SIZE)
@@ -565,7 +567,8 @@ internal fun PlayerRuntimeController.filterSourceStreamsByAddon(addonName: Strin
     _uiState.update {
         it.copy(
             sourceSelectedAddonFilter = addonName,
-            sourceFilteredStreams = paginatedStreams
+            sourceFilteredStreams = paginatedStreams,
+            sourceListView = sourceCut.view
         )
     }
 }
@@ -1248,6 +1251,7 @@ internal fun PlayerRuntimeController.switchToSourceStream(
                     responseHeaders = currentStreamResponseHeaders,
                     mimeTypeOverride = currentStreamMimeType
                 )
+                EmbeddedTextLines.reset()
                 player.setMediaSource(
                     mediaSourceFactory.createMediaSource(
                         context = context,
@@ -1683,16 +1687,15 @@ private suspend fun PlayerRuntimeController.selectEpisodeAutoPlayStream(
     val installedAddonNames = streamAddonsFor(video.id).map { it.displayName }.toSet()
     val debridPreferences = runCatching { debridSettingsDataStore.settings.first().streamPreferences }.getOrNull()
     return withContext(Dispatchers.Default) {
-        StreamAutoPlaySelector.selectAutoPlayStream(
+        StreamChoice.choose(
             streams = streams,
-            mode = settings.streamAutoPlayMode,
-            regexPattern = settings.streamAutoPlayRegex,
-            source = settings.streamAutoPlaySource,
-            installedAddonNames = installedAddonNames,
-            selectedAddons = settings.streamAutoPlaySelectedAddons,
-            selectedPlugins = settings.streamAutoPlaySelectedPlugins,
-            debridStreamPreferences = debridPreferences,
-            listSort = settings.streamListSort
+            rules = com.nuvio.tv.core.player.AutoPlaySelection.rulesFor(
+                AutoPlayRules.from(settings, installedAddonNames), debridPreferences, streamRulesFor(video.id, video.season, video.episode)
+            ),
+            purpose = Purpose.NEXT_EPISODE,
+            originalLanguage = contentLanguage,
+            anime = animeTitle(),
+            airingSeason = airingSeason(video.season)
         )
     }
 }
@@ -2425,7 +2428,6 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                 showEpisodeStreamPicker(video = nextVideo, forceRefresh = !wasPreloaded)
                 return@launch
             }
-
             val installedAddons = streamAddonsFor(nextVideo.id)
             val installedAddonOrder = installedAddons.map { it.displayName }
             val sourceOrder = streamSourceOrder(installedAddons)
@@ -2475,6 +2477,7 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
 
             val debridStreamPreferences =
                 debridSettingsDataStore.settings.first().streamPreferences
+            val compiledRules = streamRulesFor(nextVideo.id, nextVideo.season, nextVideo.episode)
 
             // The current file name with the episode moved on, so the same release can be
             // followed by name across add-ons.
@@ -2518,7 +2521,11 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                     streams = streams,
                     inputs = using,
                     debridStreamPreferences = debridStreamPreferences,
-                    bingeGroupOnly = bingeGroupOnlyManualMode
+                    bingeGroupOnly = bingeGroupOnlyManualMode,
+                    rules = compiledRules,
+                    originalLanguage = contentLanguage,
+                    anime = animeTitle(),
+                    airingSeason = airingSeason(nextVideo.season)
                 )
                 fun select(streams: List<Stream>): Stream? = selectWith(streams, inputs)
                 com.nuvio.tv.core.player.serverFirstPick(allStreams, serverFirstNames) { own ->
@@ -2571,7 +2578,11 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                             listSort = playerSettings.streamListSort
                         ),
                         debridStreamPreferences = debridStreamPreferences,
-                        bingeGroupOnly = true
+                        bingeGroupOnly = true,
+                        rules = compiledRules,
+                        originalLanguage = contentLanguage,
+                        anime = animeTitle(),
+                        airingSeason = airingSeason(nextVideo.season)
                     )
                 }
             }
@@ -2770,7 +2781,19 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                 val sourceName = (picked.name?.takeIf { it.isNotBlank() } ?: picked.addonName).trim()
                 // Fork: the card counts down to the end of the episode and plays the next one there;
                 // Play now cuts it short. Seeking back out of the last stretch takes the card away.
+                var warmed = false
                 val keep = countDownToEpisodeEnd(playNow) { remaining ->
+                    // Arc's warm-up (connection, file head, index), only for the last seconds: the countdown can start
+                    // minutes before the end.
+                    if (!warmed && remaining <= NextEpisodeCountdown.SECONDS && resolving?.isCompleted == true) {
+                        warmed = true
+                        @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+                        val ready = resolving.takeUnless { it.isCancelled }?.getCompleted()
+                        if (ready != null) nextEpisodeWarmup.begin(
+                            ready,
+                            PlayerMediaSourceFactory.sanitizeHeaders(ready.behaviorHints?.proxyHeaders?.request)
+                        )
+                    }
                     _uiState.update { current ->
                         val episodeForMode = current.nextEpisode ?: nextInfo
                         current.copy(
@@ -2785,27 +2808,21 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                 }
                 if (!keep) {
                     resolving?.cancel()
+                    nextEpisodeWarmup.cancel()
                     _uiState.update { it.copy(postPlayMode = null) }
                     return@launch
                 }
             }
             val streamToPlay = resolving?.await()
             if (streamToPlay != null) {
-                // The countdown exists so the decision can be cancelled.
-                //
-                // A deliberate press skips it: the user already chose, and
-                // resolveDirectDebridStreamIfNeeded() has returned above, so a
-                // countdown would overlap no work and only add latency.
-                //
-                // Auto-play keeps three seconds: an unattended transition
-                // needs a cancellable window.
-                //
-                // Button-suppression note: countdownSec != null is what greys
-                // out SkipNext while the card is up. searching = true already
-                // covers the whole resolve above, and with no countdown
-                // the resolve runs straight into switchToEpisodeStream, so the
-                // unguarded window is ~0 ms.
-                // (Fork: the countdown now runs above, while the link resolves.)
+                // Fork: the countdown ran above, to the end of the episode, while the link resolved. A deliberate press
+                // has none.
+                if (!userInitiated) {
+                    SlowStartServer.noteStream(
+                        streamToPlay.url, streamToPlay.name, streamToPlay.description, streamToPlay.addonName
+                    )
+                    nextEpisodeWarmup.handOver()
+                }
                 _uiState.update {
                     it.copy(
                         postPlayMode = null,
@@ -2832,8 +2849,10 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                 )
             }
         } catch (e: CancellationException) {
+            nextEpisodeWarmup.cancel()
             throw e
         } catch (e: Exception) {
+            nextEpisodeWarmup.cancel()
             _uiState.update {
                 it.copy(
                     postPlayMode = null,
@@ -2961,4 +2980,24 @@ private suspend fun PlayerRuntimeController.countDownToEpisodeEnd(
         withTimeoutOrNull(250L) { playNow.await() }
     }
     return true
+}
+
+/** The sources panel's view, paged as it was. */
+internal fun PlayerUiState.withSourceCut(
+    controller: PlayerRuntimeController,
+    cut: com.nuvio.tv.ui.screens.stream.StreamRanking.Cut
+): PlayerUiState {
+    val full = cut.streams
+    controller.sourceFilterFullList = full
+    val pageEnd = sourceFilteredStreams.size.coerceAtMost(full.size)
+        .coerceAtLeast(SOURCE_FILTER_PAGE_SIZE.coerceAtMost(full.size))
+    return copy(sourceFilteredStreams = if (pageEnd >= full.size) full else full.subList(0, pageEnd), sourceListView = cut.view)
+}
+
+/** The ranking caught up: the panel takes its order and headings. */
+internal fun PlayerRuntimeController.recutSourceStreams() {
+    _uiState.update { state ->
+        if (!sourceList.covers(state.sourceAllStreams)) state
+        else state.withSourceCut(this, sourceList.cut(state.sourceAllStreams, state.sourceSelectedAddonFilter))
+    }
 }
