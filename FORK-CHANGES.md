@@ -197,6 +197,7 @@ tube. Unit tests are included where the logic is testable; the commit messages e
 - **Trakt signs out only when Trakt itself rejects the sign-in**: a 403 or a web page on token refresh
   (Cloudflare's block page, an outage page) is retried later instead of clearing the sign-in, and a newer
   sign-in saved meanwhile is kept.
+  Arc has its own version since 1.2.0-arc.9.2 and it replaces ours; the alert and keeping a newer sign-in stay.
 
 ## Performance (`try-perf`)
 

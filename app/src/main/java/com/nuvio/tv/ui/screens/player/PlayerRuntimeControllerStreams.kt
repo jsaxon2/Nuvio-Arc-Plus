@@ -333,7 +333,7 @@ internal fun PlayerRuntimeController.loadSourceStreams(forceRefresh: Boolean, ba
             runCatching { debridSettingsDataStore.settings.first().streamPreferences }.getOrNull(),
             streamRulesFor(vid, seasonArg, episodeArg)
         )
-        sourceList.runtimeMs = expectedRuntimeMinutes?.takeIf { it > 0 }?.let { it * 60_000L }
+        sourceList.runtimeMs = rankingRuntimeMs()
         sourceList.originalLanguage = contentLanguage
         sourceList.anime = com.nuvio.tv.core.streamrules.TitleKind.isAnime(type, metaGenres, vid)
         sourceList.airingSeason = airingSeason()
@@ -513,7 +513,8 @@ private fun PlayerRuntimeController.launchSourceDebridPreparationIfNeeded(
             season = season,
             episode = episode,
             playerSettings = playerSettings,
-            installedAddonNames = installedAddonNames
+            installedAddonNames = installedAddonNames,
+            runtimeMs = rankingRuntimeMs()
         ) { original, prepared ->
             replacePreparedSourceStream(original, prepared)
         }
@@ -1693,6 +1694,7 @@ private suspend fun PlayerRuntimeController.selectEpisodeAutoPlayStream(
                 AutoPlayRules.from(settings, installedAddonNames), debridPreferences, streamRulesFor(video.id, video.season, video.episode)
             ),
             purpose = Purpose.NEXT_EPISODE,
+            runtimeMs = rankingRuntimeMs(video),
             originalLanguage = contentLanguage,
             anime = animeTitle(),
             airingSeason = airingSeason(video.season)
@@ -1720,7 +1722,8 @@ private fun PlayerRuntimeController.launchEpisodeDebridPreparationIfNeeded(
             season = season,
             episode = episode,
             playerSettings = playerSettings,
-            installedAddonNames = installedAddonNames
+            installedAddonNames = installedAddonNames,
+            runtimeMs = rankingRuntimeMs(metaVideos.firstOrNull { it.season == season && it.episode == episode })
         ) { original, prepared ->
             replacePreparedEpisodeStream(original, prepared)
         }
@@ -2521,6 +2524,7 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                     streams = streams,
                     inputs = using,
                     debridStreamPreferences = debridStreamPreferences,
+                    runtimeMs = rankingRuntimeMs(nextVideo),
                     bingeGroupOnly = bingeGroupOnlyManualMode,
                     rules = compiledRules,
                     originalLanguage = contentLanguage,
@@ -2578,6 +2582,7 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                             listSort = playerSettings.streamListSort
                         ),
                         debridStreamPreferences = debridStreamPreferences,
+                        runtimeMs = rankingRuntimeMs(nextVideo),
                         bingeGroupOnly = true,
                         rules = compiledRules,
                         originalLanguage = contentLanguage,

@@ -544,6 +544,7 @@ internal fun PlayerRuntimeController.maybePrefetchNextEpisodeForBinge(
                 contentId = contentId,
                 season = nextVideo.season,
                 episode = nextVideo.episode,
+                runtimeMs = rankingRuntimeMs(nextVideo),
                 bingeOverride = lookaheadBingeGroup,
                 type = type,
                 videoId = nextVideo.id,

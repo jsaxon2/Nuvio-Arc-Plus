@@ -126,7 +126,7 @@ fun calendarComingUpCard(
         NextUpInfo(
             contentId = contentId,
             contentType = type,
-            name = com.nuvio.tv.domain.model.showNameOnly(title.name.orEmpty()),
+            name = com.nuvio.tv.domain.model.showNameOnly(title.shownName.orEmpty()),
             poster = title.poster,
             backdrop = backdrop,
             logo = logo,

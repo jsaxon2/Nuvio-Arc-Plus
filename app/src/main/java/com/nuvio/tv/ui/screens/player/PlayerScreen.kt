@@ -2857,6 +2857,7 @@ fun PlayerScreen(
                 tracks = uiState.serverAudioTracks.ifEmpty { uiState.audioTracks },
                 selectedIndex = uiState.serverAudioTracks.firstOrNull { it.isSelected }?.index ?: uiState.selectedAudioTrackIndex,
                 audioDelayMs = uiState.audioDelayMs,
+                audioDelayClass = uiState.audioDelayClass,
                 audioAmplificationDb = uiState.audioAmplificationDb,
                 isAmplificationAvailable = uiState.isAudioAmplificationAvailable,
                 nightMode = uiState.nightMode,
@@ -3325,6 +3326,7 @@ private fun PlayerView.syncExoSurfaceLayout(
     }
     if (exoPlayer != null && exoPlayer.videoScalingMode != scalingMode) {
         exoPlayer.videoScalingMode = scalingMode
+        exoPlayer.redrawPausedFrameForScaling()
     }
     val appliedAspectMode = aspectModeAppliedToExoSurface(tunnelingEnabled, aspectMode)
     applyExoAspectMode(if (cropAtDecoder) AspectMode.ORIGINAL else appliedAspectMode)
