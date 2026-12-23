@@ -43,6 +43,8 @@ data class CalendarSettings(
     /** Single Coming up cards the viewer removed, by [calendarComingUpRemovalKey]. */
     val comingUpRemoved: Set<String> = emptySet(),
     val comingUpFilter: ComingUpFilter = ComingUpFilter(),
+    /** Fork: hours after airing that an episode moves to Continue Watching; [COMING_UP_MOVE_NEXT_DAY] for the next day. */
+    val comingUpMoveHours: Int = COMING_UP_MOVE_NEXT_DAY,
     /** The view last picked in the Calendar header (Week, List or Month), by name; null until one was picked. */
     val viewMode: String? = null
 )
@@ -65,11 +67,12 @@ internal object CalendarSettingsKeys {
     val comingUpOnHold = booleanPreferencesKey("calendar_coming_up_on_hold")
     val comingUpNotStarted = booleanPreferencesKey("calendar_coming_up_not_started")
     val comingUpFilms = booleanPreferencesKey("calendar_coming_up_films")
+    val comingUpMoveHours = intPreferencesKey("calendar_coming_up_move_hours")
 
     val names: Set<String> = setOf(
         menuVisible, includePersonalLists, followOtherServices, windowDays, zoneOverride, cornerMessage, comingUpRow,
         hiddenTitleKeys, bellOn, hiddenTitleNames, comingUpHiddenKeys, comingUpHiddenNames, comingUpRemoved, viewMode,
-        comingUpOnHold, comingUpNotStarted, comingUpFilms
+        comingUpOnHold, comingUpNotStarted, comingUpFilms, comingUpMoveHours
     ).mapTo(linkedSetOf()) { it.name }
 }
 
@@ -130,6 +133,7 @@ internal fun Preferences.toCalendarSettings() = CalendarSettings(
         notStartedShows = this[CalendarSettingsKeys.comingUpNotStarted] ?: true,
         films = this[CalendarSettingsKeys.comingUpFilms] ?: true
     ),
+    comingUpMoveHours = normalizeComingUpMoveHours(this[CalendarSettingsKeys.comingUpMoveHours]),
     viewMode = this[CalendarSettingsKeys.viewMode]
 )
 
@@ -201,6 +205,9 @@ class CalendarSettingsDataStore @Inject constructor(
         it[CalendarSettingsKeys.comingUpNotStarted] = filter.notStartedShows
         it[CalendarSettingsKeys.comingUpFilms] = filter.films
     }
+
+    suspend fun setComingUpMoveHours(hours: Int) =
+        store().edit { it[CalendarSettingsKeys.comingUpMoveHours] = normalizeComingUpMoveHours(hours) }
 
     suspend fun setViewMode(mode: String) = store().edit { it[CalendarSettingsKeys.viewMode] = mode }
 

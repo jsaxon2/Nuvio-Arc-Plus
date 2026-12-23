@@ -1,6 +1,8 @@
 package com.nuvio.tv.ui.screens.home
 
 import androidx.lifecycle.viewModelScope
+import com.nuvio.tv.core.calendar.COMING_UP_MOVE_NEXT_DAY
+import com.nuvio.tv.core.calendar.ComingUpMoveRule
 import com.nuvio.tv.core.util.parseEpisodeReleaseInstant
 import com.nuvio.tv.domain.model.Meta
 import com.nuvio.tv.domain.model.WatchProgress
@@ -13,6 +15,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Clock
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneOffset
@@ -37,6 +40,25 @@ internal fun countsAsAiredForEpisodesLeft(raw: String?, clock: Clock = Clock.sys
     val local = instant.atZone(clock.zone)
     if (local.toLocalTime() == LocalTime.MIDNIGHT) return local.toLocalDate().isBefore(LocalDate.now(clock))
     return !instant.isAfter(clock.instant())
+}
+
+/**
+ * Fork: an episode moved here by its exact air time counts at once. The add-on's list often has only its date, which
+ * counts from the next day: a handed-over card would be kept off the row until then, in neither row.
+ */
+internal fun withMovedEpisodes(
+    lists: Map<String, Set<Pair<Int, Int>>>,
+    items: List<ContinueWatchingItem>,
+    rule: ComingUpMoveRule = ComingUpMoveRule.current,
+    now: Instant = Instant.now()
+): Map<String, Set<Pair<Int, Int>>> {
+    if (rule.hours == COMING_UP_MOVE_NEXT_DAY) return lists
+    val moved = items.mapNotNull { (it as? ContinueWatchingItem.NextUp)?.info }.filter { info ->
+        lists[info.contentId]?.let { (info.season to info.episode) !in it } == true &&
+            rule.movedByAirTime(info.contentId, info.season, info.episode, now)
+    }
+    return if (moved.isEmpty()) lists
+    else lists + moved.associate { it.contentId to lists.getValue(it.contentId) + (it.season to it.episode) }
 }
 
 /** An episode with no date after the last dated one isn't out yet. A show with no dates at all counts in full. */

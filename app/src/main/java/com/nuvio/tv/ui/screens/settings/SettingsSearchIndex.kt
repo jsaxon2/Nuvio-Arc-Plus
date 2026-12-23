@@ -33,6 +33,7 @@ internal val SETTINGS_SEARCH_ENTRIES: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry(R.string.coming_up_filter_on_hold, R.string.coming_up_filter_on_hold_sub, SettingsCategory.LAYOUT, layout = LayoutSection.HOME_CONTENT, modes = SettingsSearchModes.ADVANCED),
     SettingsSearchEntry(R.string.coming_up_filter_not_started, R.string.coming_up_filter_not_started_sub, SettingsCategory.LAYOUT, layout = LayoutSection.HOME_CONTENT, modes = SettingsSearchModes.ADVANCED),
     SettingsSearchEntry(R.string.coming_up_filter_films, R.string.coming_up_filter_films_sub, SettingsCategory.LAYOUT, layout = LayoutSection.HOME_CONTENT, modes = SettingsSearchModes.ADVANCED),
+    SettingsSearchEntry(R.string.coming_up_move, R.string.coming_up_move_sub, SettingsCategory.LAYOUT, layout = LayoutSection.HOME_CONTENT, modes = SettingsSearchModes.ADVANCED),
     SettingsSearchEntry(R.string.calendar_coming_up_hidden, R.string.calendar_coming_up_hidden_sub, SettingsCategory.LAYOUT, layout = LayoutSection.HOME_CONTENT, modes = SettingsSearchModes.ADVANCED),
     SettingsSearchEntry(R.string.calendar_setting_menu, R.string.calendar_setting_menu_sub, SettingsCategory.LAYOUT, layout = LayoutSection.CALENDAR, modes = SettingsSearchModes.ADVANCED),
     SettingsSearchEntry(R.string.calendar_setting_days, R.string.calendar_setting_days_sub, SettingsCategory.LAYOUT, layout = LayoutSection.CALENDAR, modes = SettingsSearchModes.ADVANCED),

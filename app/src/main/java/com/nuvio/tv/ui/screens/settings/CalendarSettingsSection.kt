@@ -27,6 +27,8 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.nuvio.tv.R
 import com.nuvio.tv.core.calendar.CALENDAR_WINDOW_OPTIONS
+import com.nuvio.tv.core.calendar.COMING_UP_MOVE_NEXT_DAY
+import com.nuvio.tv.core.calendar.COMING_UP_MOVE_OPTIONS
 import com.nuvio.tv.core.calendar.CalendarSettings
 import com.nuvio.tv.core.calendar.ComingUpFilter
 import com.nuvio.tv.core.tracking.TrackingProviderId
@@ -93,6 +95,7 @@ class CalendarSettingsViewModel @Inject constructor(
     suspend fun librarySource(): TrackingProviderId? = data.librarySource()
     fun setComingUpRow(enabled: Boolean) = viewModelScope.launch { data.setComingUpRow(enabled) }
     fun setComingUpFilter(filter: ComingUpFilter) = viewModelScope.launch { data.setComingUpFilter(filter) }
+    fun setComingUpMoveHours(hours: Int) = viewModelScope.launch { data.setComingUpMoveHours(hours) }
     fun unhide(titleKey: String) = viewModelScope.launch { data.setHidden(titleKey, hidden = false, name = null) }
     fun unhideFromComingUp(titleKey: String) = viewModelScope.launch { data.setHiddenFromComingUp(titleKey, hidden = false) }
     fun unhideAllFromComingUp() = viewModelScope.launch { data.unhideAllFromComingUp() }
@@ -140,6 +143,22 @@ internal fun CalendarComingUpRowSetting(viewModel: CalendarSettingsViewModel = h
         checked = filter.films,
         onToggle = { viewModel.setComingUpFilter(filter.copy(films = !filter.films)) }
     )
+    var choosingMove by remember { mutableStateOf(false) }
+    SettingsActionRow(
+        title = stringResource(R.string.coming_up_move),
+        subtitle = stringResource(R.string.coming_up_move_sub),
+        value = comingUpMoveLabel(current.comingUpMoveHours),
+        onClick = { choosingMove = true }
+    )
+    if (choosingMove) {
+        SettingsSingleChoiceDialog(
+            title = stringResource(R.string.coming_up_move),
+            options = COMING_UP_MOVE_OPTIONS.map { SettingsPickerOption(it, comingUpMoveLabel(it)) },
+            selectedValue = current.comingUpMoveHours,
+            onOptionSelected = { viewModel.setComingUpMoveHours(it); choosingMove = false },
+            onDismiss = { choosingMove = false }
+        )
+    }
     var open by remember { mutableStateOf(false) }
     val hiddenCount = current.comingUpHiddenKeys.size
     SettingsActionRow(
@@ -164,6 +183,11 @@ internal fun CalendarComingUpRowSetting(viewModel: CalendarSettingsViewModel = h
         )
     }
 }
+
+@Composable
+private fun comingUpMoveLabel(hours: Int): String =
+    if (hours == COMING_UP_MOVE_NEXT_DAY) stringResource(R.string.coming_up_move_next_day)
+    else pluralStringResource(R.plurals.coming_up_move_hours, hours, hours)
 
 @Composable
 private fun ComingUpHiddenDialog(

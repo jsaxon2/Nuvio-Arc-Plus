@@ -80,7 +80,9 @@ data class CalendarComingUpItem(
     val date: LocalDate,
     val time: LocalTime?,
     /** Fork: handed over as the episode after the last one watched, not the newest ("Next", not "New"). */
-    val behind: Boolean = false
+    val behind: Boolean = false,
+    /** Fork: it aired before today and is still here, so its card reads "New" rather than an air time. */
+    val beforeToday: Boolean = false
 )
 
 const val CALENDAR_COMING_UP_MAX = 15
@@ -91,8 +93,8 @@ private const val WEEKDAY_DAYS = 6L
 private val TONIGHT_FROM: LocalTime = LocalTime.of(17, 0)
 
 /**
- * The Home row: one card per title. Anything out today and not watched comes first, in air order (fork: from the next
- * day it leaves the row, see [buildCalendarHandOver]); then
+ * The Home row: one card per title. Anything out and not watched comes first, in air order (fork: until it moves to
+ * Continue Watching, by [comingUpMovesAt], see [buildCalendarHandOver]; a film stays through its day); then
  * the soonest release of every other title. A release Continue Watching already shows is left out, and a cinema date
  * is only listed before it opens. When the row is full, up to [CALENDAR_COMING_UP_SOON_HELD] releases due today or
  * tomorrow keep a place ahead of the oldest "New" cards.
@@ -103,11 +105,10 @@ fun buildCalendarComingUp(
     now: Instant,
     zone: ZoneId,
     shownInContinueWatching: (CalendarTitleRecord, CalendarEntry) -> Boolean = { _, _ -> false },
-    max: Int = CALENDAR_COMING_UP_MAX
+    max: Int = CALENDAR_COMING_UP_MAX,
+    moveHours: Int = COMING_UP_MOVE_NEXT_DAY
 ): List<CalendarComingUpItem> {
     val today = now.atZone(zone).toLocalDate()
-    // Fork: a release stays here through the day it comes out.
-    val oldest = today
     val fresh = mutableListOf<CalendarComingUpItem>()
     val upcoming = mutableListOf<CalendarComingUpItem>()
     titles.forEach { title ->
@@ -118,9 +119,12 @@ fun buildCalendarComingUp(
             val time = entry.airInstantMs?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalTime() }
             if (shownInContinueWatching(title, entry)) return@forEach
             if (entry.isOut(now)) {
-                if (date < oldest || entry.kind == CalendarEntryKind.MOVIE_THEATRICAL) return@forEach
+                if (entry.kind == CalendarEntryKind.MOVIE_THEATRICAL) return@forEach
+                // Fork: films never move to Continue Watching, so the hours are for episodes only.
+                val hours = if (entry.kind == CalendarEntryKind.EPISODE) moveHours else COMING_UP_MOVE_NEXT_DAY
+                if (now >= comingUpMovesAt(entry.airInstantMs, date, hours, zone)) return@forEach
                 if (watched?.isWatched(title, entry) == true) return@forEach
-                val item = CalendarComingUpItem(title, entry, CalendarComingUpWhen.NEW, date, time)
+                val item = CalendarComingUpItem(title, entry, CalendarComingUpWhen.NEW, date, time, beforeToday = date < today)
                 if (newestOut == null || comingUpOrder.compare(item, newestOut) > 0) newestOut = item
             } else {
                 val shownDate = maxOf(date, today)
@@ -138,14 +142,15 @@ fun buildCalendarComingUp(
 }
 
 /**
- * Fork: the episodes Coming up hands to Continue Watching. Per series, the newest episode out in the last 7 days, before
- * today, and not watched, for a series Continue Watching has nothing of ([inContinueWatching]); newest first.
+ * Fork: the episodes Coming up hands to Continue Watching. Per series, the newest episode out in the last 7 days, past
+ * its wait ([comingUpMovesAt]), and not watched, for a series Continue Watching has nothing of ([inContinueWatching]); newest first.
  */
 fun buildCalendarHandOver(
     titles: List<CalendarTitleRecord>,
     watched: CalendarWatchedIndex?,
     now: Instant,
     zone: ZoneId,
+    moveHours: Int = COMING_UP_MOVE_NEXT_DAY,
     inContinueWatching: (CalendarTitleRecord) -> Boolean
 ): List<CalendarComingUpItem> {
     val today = now.atZone(zone).toLocalDate()
@@ -155,7 +160,7 @@ fun buildCalendarHandOver(
         val fresh = title.entries.mapNotNull { entry ->
             if (entry.kind != CalendarEntryKind.EPISODE || !entry.isOut(now)) return@mapNotNull null
             val date = entry.localDate(zone) ?: return@mapNotNull null
-            if (date < oldest || date >= today) return@mapNotNull null
+            if (date < oldest || now < comingUpMovesAt(entry.airInstantMs, date, moveHours, zone)) return@mapNotNull null
             if (watched?.isWatched(title, entry) == true) return@mapNotNull null
             val time = entry.airInstantMs?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalTime() }
             CalendarComingUpItem(title, entry, CalendarComingUpWhen.NEW, date, time)

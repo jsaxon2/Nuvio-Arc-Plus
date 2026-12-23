@@ -3,6 +3,9 @@ package com.nuvio.tv.ui.screens.home
 import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.viewModelScope
+import com.nuvio.tv.core.calendar.COMING_UP_MOVE_NEXT_DAY
+import com.nuvio.tv.core.calendar.ComingUpMoveRule
+import com.nuvio.tv.core.calendar.comingUpMovesAt
 import com.nuvio.tv.core.network.NetworkResult
 import com.nuvio.tv.core.tracking.RewatchRunPosition
 import com.nuvio.tv.core.player.PlayerSessionTracker
@@ -2085,7 +2088,13 @@ internal fun sortContinueWatchingItems(
                     is ContinueWatchingItem.InProgress -> item.progress.lastWatched
                     is ContinueWatchingItem.NextUp -> item.info.sortTimestamp
                 }
-                LastAiredSortKey(item, CwLastAiredIndex.get(type, id) ?: parseEpisodeReleaseDate(rawDate), watched)
+                val indexed = CwLastAiredIndex.get(type, id)
+                val own = parseEpisodeReleaseDate(rawDate)
+                // Fork: the index counts from the day after airing, so an episode moved here sooner brings its own date.
+                val movedEarly = own != null && ComingUpMoveRule.current.hours != COMING_UP_MOVE_NEXT_DAY &&
+                    item is ContinueWatchingItem.NextUp && item.info.hasAired &&
+                    own >= LocalDate.now().minusDays(1) && (indexed == null || own > indexed)
+                LastAiredSortKey(item, if (movedEarly) own else indexed ?: own, watched)
             }
             .sortedWith(compareByDescending<LastAiredSortKey> { it.aired }.thenByDescending { it.watched })
             .map { it.item }
@@ -2169,29 +2178,70 @@ internal fun mergeContinueWatchingItems(
  * Splits items into (mainRow, upcomingRow) for [ContinueWatchingSortMode.SPLIT_UPCOMING]
  * and [ContinueWatchingSortMode.LAST_AIRED]. Upcoming items are NextUp episodes whose
  * release date is today or later; an episode moves to the main row starting the day
- * after it airs, not the instant it airs. Everything else stays in the main row.
+ * after it airs, or after the wait chosen for Coming up ([ComingUpMoveRule]), not the instant it airs. Everything else stays in the main row.
  * For other modes, all items go into mainRow and upcomingRow is empty.
  */
 internal fun splitUpcomingItems(
     items: List<ContinueWatchingItem>,
-    mode: ContinueWatchingSortMode
+    mode: ContinueWatchingSortMode,
+    rule: ComingUpMoveRule = ComingUpMoveRule.current,
+    now: Instant = Instant.now()
 ): Pair<List<ContinueWatchingItem>, List<ContinueWatchingItem>> {
     val unique = distinctContinueWatchingItems(items)
     if (mode != ContinueWatchingSortMode.SPLIT_UPCOMING && mode != ContinueWatchingSortMode.LAST_AIRED) {
         return unique to emptyList()
     }
-    val today = LocalDate.now()
-    val (upcoming, main) = unique.partition { item ->
-        if (item !is ContinueWatchingItem.NextUp) return@partition false
-        val releaseDate = parseEpisodeReleaseDate(item.info.released)
-        if (releaseDate != null) {
-            !releaseDate.isBefore(today)
-        } else {
-            !item.info.hasAired
-        }
-    }
+    val zone = ZoneId.systemDefault()
+    val (upcoming, main) = unique.partition { it.isStillUpcoming(rule, now, zone) }
     val sortedUpcoming = upcoming.sortedWith(upcomingReleaseComparator)
     return main to sortedUpcoming
+}
+
+/**
+ * Fork: whether an episode still waits before the main row. The Calendar's exact air time decides when it knows one, unless
+ * it is over a day later than the add-on's date: an episode the add-on has out stays out.
+ */
+private fun ContinueWatchingItem.isStillUpcoming(rule: ComingUpMoveRule, now: Instant, zone: ZoneId): Boolean {
+    if (this !is ContinueWatchingItem.NextUp) return false
+    val releaseDate = parseEpisodeReleaseDate(info.released)
+    val airMs = rule.airTime(info.contentId, info.season, info.episode)?.takeIf { ms ->
+        releaseDate == null || Instant.ofEpochMilli(ms).atZone(zone).toLocalDate() <= releaseDate.plusDays(1)
+    }
+    if (airMs == null && releaseDate == null) return !info.hasAired
+    return now < comingUpMovesAt(airMs, releaseDate ?: LocalDate.MIN, rule.hours, zone)
+}
+
+/** Fork: both rows again once an episode's wait is over (or was made longer); null when every card is where it belongs. */
+internal fun movedBetweenRows(
+    main: List<ContinueWatchingItem>,
+    upcoming: List<ContinueWatchingItem>,
+    mode: ContinueWatchingSortMode,
+    rule: ComingUpMoveRule,
+    now: Instant = Instant.now()
+): Pair<List<ContinueWatchingItem>, List<ContinueWatchingItem>>? {
+    if (mode != ContinueWatchingSortMode.SPLIT_UPCOMING && mode != ContinueWatchingSortMode.LAST_AIRED) return null
+    val zone = ZoneId.systemDefault()
+    val due = upcoming.filterNot { it.isStillUpcoming(rule, now, zone) }
+    if (due.isEmpty() && main.none { it.isStillUpcoming(rule, now, zone) }) return null
+    val items = main + (upcoming - due.toSet()) + due.map { (it as? ContinueWatchingItem.NextUp)?.asOut(rule, now) ?: it }
+    return splitUpcomingItems(sortContinueWatchingItems(items, mode), mode, rule, now)
+}
+
+/** A card worked out before its episode aired, as it reads now that it has. */
+private fun ContinueWatchingItem.NextUp.asOut(rule: ComingUpMoveRule, now: Instant): ContinueWatchingItem.NextUp {
+    if (info.hasAired) return this
+    val release = rule.airTime(info.contentId, info.season, info.episode)
+        ?: parseEpisodeReleaseInstant(info.released)?.toEpochMilli()
+    val unseen = release != null && release > info.lastWatched
+    val alert = unseen && now.toEpochMilli() - release!! < 60L * 24 * 60 * 60 * 1000
+    return copy(info = info.copy(
+        hasAired = true,
+        airDateLabel = null,
+        releaseTimestamp = release ?: info.releaseTimestamp,
+        sortTimestamp = if (alert) release!! else info.sortTimestamp,
+        isReleaseAlert = alert,
+        isNewSeasonRelease = unseen && info.seedSeason != null && info.season != info.seedSeason
+    ))
 }
 
 private suspend fun HomeViewModel.buildNextUpItem(

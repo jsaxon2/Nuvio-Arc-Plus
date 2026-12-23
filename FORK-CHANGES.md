@@ -40,6 +40,9 @@ tube. Unit tests are included where the logic is testable; the commit messages e
   count goes.
 - **Coming up hands over to Continue Watching**: once an episode of a show you follow airs, it moves into
   Continue Watching (S1 E1 for a show you haven't started) with its episodes-left count.
+- **Move to Continue Watching** (Layout > Home content): when that happens. Next day (the default), or 1, 2, 4, 8, 12,
+  24, 36 or 48 hours after it airs. An episode with no air time waits until the next day, and one day more for 36 or
+  48 hours. Films stay in Coming up through their day.
 - **Shuffled shows show a new episode first**: when a new episode airs past the furthest one you watched, the
   card is a plain Next card with its count; once you're caught up it goes back to shuffle.
 - **Resetting progress keeps the show in Continue Watching** as a Next card with its count, for older shows too.

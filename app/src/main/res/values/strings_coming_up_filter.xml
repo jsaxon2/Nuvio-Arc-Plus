@@ -6,4 +6,12 @@
     <string name="coming_up_filter_not_started_sub">Saved to a watchlist, Plan to watch or your library, with nothing watched</string>
     <string name="coming_up_filter_films">Films</string>
     <string name="coming_up_filter_films_sub">Upcoming films you saved</string>
+    <!-- Fork -->
+    <string name="coming_up_move">Move to Continue Watching</string>
+    <string name="coming_up_move_sub">How long after airing an episode leaves Coming up. One with no air time waits until the next day; over 24 hours, one day more.</string>
+    <string name="coming_up_move_next_day">Next day</string>
+    <plurals name="coming_up_move_hours">
+        <item quantity="one">%1$d hour</item>
+        <item quantity="other">%1$d hours</item>
+    </plurals>
 </resources>

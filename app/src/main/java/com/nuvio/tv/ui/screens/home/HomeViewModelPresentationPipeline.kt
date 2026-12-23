@@ -355,7 +355,8 @@ internal fun HomeViewModel.observeModernHomePresentationPipeline() {
             .combine(layoutPreferenceDataStore.cwEpisodesLeftEnabled) { input, episodesLeft ->
                 input.copy(episodesLeft = episodesLeft)
             }
-            .combine(cwEpisodeLists) { input, lists ->
+            .combine(cwEpisodeLists) { input, known ->
+                val lists = withMovedEpisodes(known, input.continueWatchingItems + input.handedOver)
                 // Fork: a handed-over episode the show's own list doesn't have out yet stays off the row.
                 val handedOver = input.handedOver.filter { card ->
                     val info = (card as? ContinueWatchingItem.NextUp)?.info ?: return@filter true

@@ -72,6 +72,7 @@ interface CalendarScreenData {
     suspend fun librarySource(): TrackingProviderId? = null
     suspend fun setComingUpRow(enabled: Boolean)
     suspend fun setComingUpFilter(filter: ComingUpFilter) {}
+    suspend fun setComingUpMoveHours(hours: Int) {}
     suspend fun setHiddenFromComingUp(titleKey: String, hidden: Boolean)
     suspend fun unhideAllFromComingUp()
     suspend fun setViewMode(mode: CalendarViewMode) {}
@@ -132,6 +133,9 @@ class DefaultCalendarScreenData @Inject constructor(
     }
     override suspend fun setComingUpRow(enabled: Boolean) {
         settingsStore.setComingUpRow(enabled)
+    }
+    override suspend fun setComingUpMoveHours(hours: Int) {
+        settingsStore.setComingUpMoveHours(hours)
     }
     override suspend fun setComingUpFilter(filter: ComingUpFilter) {
         settingsStore.setComingUpFilter(filter)

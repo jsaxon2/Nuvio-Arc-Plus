@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.nuvio.tv.R
 import com.nuvio.tv.core.calendar.CalendarClock
 import com.nuvio.tv.core.calendar.ComingUpFilter
+import com.nuvio.tv.core.calendar.ComingUpMoveRule
+import com.nuvio.tv.core.calendar.COMING_UP_MOVE_NEXT_DAY
 import com.nuvio.tv.core.calendar.keeps
 import com.nuvio.tv.core.calendar.CALENDAR_COMING_UP_MAX
 import com.nuvio.tv.core.calendar.CalendarComingUpItem
@@ -89,8 +91,8 @@ data class CalendarComingUpText(
 
 fun calendarComingUpLabel(item: CalendarComingUpItem, text: CalendarComingUpText, formats: CalendarFormats): String =
     when (item.whenKind) {
-        // Fork: an episode out today keeps its air time rather than "New"; from the next day it is in Continue Watching.
-        CalendarComingUpWhen.NEW -> item.time?.let {
+        // Fork: an episode out today keeps its air time rather than "New"; one from an earlier day still here is "New".
+        CalendarComingUpWhen.NEW -> if (item.beforeToday) text.newLabel else item.time?.let {
             (if (it >= java.time.LocalTime.of(17, 0)) text.tonightAt else text.todayAt).format(formats.time(it))
         } ?: text.today
         CalendarComingUpWhen.TONIGHT -> item.time?.let { text.tonightAt.format(formats.time(it)) } ?: text.today
@@ -340,9 +342,14 @@ class CalendarComingUpSource @Inject constructor(
                 val upcomingCards = upcoming.distinctUntilChanged { old, new -> upcomingCardSources(old) == upcomingCardSources(new) }
                 val withUpcoming = combine(shownKeys, upcomingCards) { shown, items -> shown to items }
                 val hiddenHere = settingsStore.settings
-                    .map { Triple(it?.comingUpHiddenKeys.orEmpty(), it?.comingUpRemoved.orEmpty(), it?.comingUpFilter ?: ComingUpFilter()) }
+                    .map {
+                        ComingUpChoices(
+                            it?.comingUpHiddenKeys.orEmpty(), it?.comingUpRemoved.orEmpty(), it?.comingUpFilter ?: ComingUpFilter(),
+                            it?.comingUpMoveHours ?: COMING_UP_MOVE_NEXT_DAY
+                        )
+                    }
                     .distinctUntilChanged()
-                combine(calendar.state, zoneProvider.zones, withUpcoming, minutes, hiddenHere) { state, zone, (cw, upcomingItems), now, (comingUpHidden, removed, filter) ->
+                combine(calendar.state, zoneProvider.zones, withUpcoming, minutes, hiddenHere) { state, zone, (cw, upcomingItems), now, (comingUpHidden, removed, filter, moveHours) ->
                     val (shown, watchable, anyInCw) = cw
                     val ready = state.loaded && state.watched != null
                     if (!ready && upcomingItems.isEmpty()) return@combine ComingUpRows()
@@ -357,13 +364,13 @@ class CalendarComingUpSource @Inject constructor(
                     val text = CalendarComingUpText.from(localContext)
                     val comingUp = buildCalendarComingUp(titles, state.watched, now, zone, { title, entry ->
                         calendarEntryInKeys(shown, title, entry) || calendarEntryRemoved(removed, title, entry)
-                    }, CALENDAR_COMING_UP_MAX + upcomingItems.size)
+                    }, CALENDAR_COMING_UP_MAX + upcomingItems.size, moveHours)
                         .mapNotNull { calendarComingUpCard(it, text, formats, ::cachedArt, upcomingOnly = it.title.key !in calendarKeys) }
                         .distinctBy { Triple(it.info.contentId, it.info.season, it.info.episode) }
                         .distinctBy(::continueWatchingItemKey)
-                    // Fork: from the day after it comes out, a series Continue Watching lacks moves there as "New".
+                    // Fork: once its wait after airing is over, a series Continue Watching lacks moves there as "New".
                     val handedOver = if (!ready) emptyList() else
-                        buildCalendarHandOver(shownTitles.filter { it.key in calendarKeys }, state.watched, now, zone) {
+                        buildCalendarHandOver(shownTitles.filter { it.key in calendarKeys }, state.watched, now, zone, moveHours) {
                             calendarTitleInContinueWatching(anyInCw, it)
                         }.mapNotNull { item ->
                             calendarComingUpCard(item, text, formats, ::cachedArt)
@@ -376,6 +383,20 @@ class CalendarComingUpSource @Inject constructor(
             .flowOn(Dispatchers.Default)
 
     val rowOn: Flow<Boolean> = settingsStore.settings.map { it?.comingUpRow == true }.distinctUntilChanged()
+
+    /**
+     * Fork: the wait before an episode moves to Continue Watching with the air times known, again each minute while Home is
+     * in front, as moves fall due between two looks at the row. With the row off, the next day as always.
+     */
+    fun moveRules(active: Flow<Boolean>): Flow<ComingUpMoveRule> = settingsStore.settings
+        .map { if (it?.comingUpRow == true) it.comingUpMoveHours else null }
+        .distinctUntilChanged()
+        .flatMapLatest { hours ->
+            if (hours == null) return@flatMapLatest flowOf(ComingUpMoveRule())
+            val rule = refresher.get().state.map { it.titles }.distinctUntilChanged().map { ComingUpMoveRule.from(hours, it) }
+            combine(rule, active.distinctUntilChanged().flatMapLatest { if (it) minutes() else flowOf(clock.instant()) }) { known, _ -> known }
+        }
+        .flowOn(Dispatchers.Default)
 
     suspend fun hide(card: ContinueWatchingItem) {
         val info = (card as? ContinueWatchingItem.NextUp)?.info ?: return
@@ -422,6 +443,10 @@ data class ComingUpRows(
     val handedOver: List<ContinueWatchingItem> = emptyList()
 )
 
+private data class ComingUpChoices(
+    val hidden: Set<String>, val removed: Set<String>, val filter: ComingUpFilter, val moveHours: Int
+)
+
 private data class CwShown(val episodeKeys: Set<String>, val watchable: Set<String>, val any: Set<String>)
 
 /** Fork: a Coming up card as a Continue Watching "New" card, dismissed by its own episode. */
@@ -462,6 +487,17 @@ internal fun HomeViewModel.observeComingUpRow() {
     viewModelScope.launch {
         source.rowOn.collect { on ->
             _uiState.update { state -> if (state.upcomingInComingUp == on) state else state.copy(upcomingInComingUp = on) }
+        }
+    }
+    viewModelScope.launch(Dispatchers.Default) {
+        source.moveRules(comingUpActive).collect { rule ->
+            ComingUpMoveRule.current = rule
+            val mode = layoutPreferenceDataStore.continueWatchingSortMode.first()
+            _uiState.update { state ->
+                val (main, upcoming) = movedBetweenRows(state.continueWatchingItems, state.upcomingItems, mode, rule)
+                    ?: return@update state
+                state.copy(continueWatchingItems = main, upcomingItems = upcoming)
+            }
         }
     }
     viewModelScope.launch {
