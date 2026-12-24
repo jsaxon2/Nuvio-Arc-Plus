@@ -1796,7 +1796,8 @@ private fun V2DetailGlassAction(label: String, onClick: () -> Unit, onFocused: (
         return
     }
     val focus = remember { mutableStateOf(false) }
-    Box(Modifier.size(NuvioTheme.spacing.xxxl)) {
+    // Fork: centred, so a caption narrower than the button sits under its middle and not at its left edge.
+    Box(Modifier.size(NuvioTheme.spacing.xxxl), contentAlignment = Alignment.TopCenter) {
         com.nuvio.tv.ui.v2.components.NuvioActionPill(
             onClick = press,
             modifier = modifier.fillMaxSize()
@@ -1812,10 +1813,13 @@ private fun V2DetailGlassAction(label: String, onClick: () -> Unit, onFocused: (
             shape = CircleShape,
             contentPadding = PaddingValues(0.dp)
         ) {
-            if (selectedFill != null) {
-                androidx.compose.runtime.CompositionLocalProvider(androidx.tv.material3.LocalContentColor provides selectedContent) { icon() }
-            } else {
-                icon()
+            // Fork: the TV button's own row is 40dp high at the top of the circle, so the icon is centred in the whole circle.
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                if (selectedFill != null) {
+                    androidx.compose.runtime.CompositionLocalProvider(androidx.tv.material3.LocalContentColor provides selectedContent) { icon() }
+                } else {
+                    icon()
+                }
             }
         }
         DetailActionCaption(label, focus)
