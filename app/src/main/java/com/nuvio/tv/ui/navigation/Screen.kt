@@ -178,6 +178,8 @@ sealed class Screen(val route: String) {
     data object Library : Screen("library")
     data object Calendar : Screen("calendar")
     data object Settings : Screen("settings")
+    /** Fork: Your Year in Review. */
+    data object YearReview : Screen("year_review")
     data object Tracking : Screen("trakt")
     data object TmdbSettings : Screen("tmdb_settings")
     data object WatchParty : Screen("watch_party")

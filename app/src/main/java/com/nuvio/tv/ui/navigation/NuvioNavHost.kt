@@ -1523,6 +1523,10 @@ private fun PlaybackNavHost(
             )
         }
 
+        composable(Screen.YearReview.route) {
+            com.nuvio.tv.ui.screens.yearreview.YearReviewScreen()
+        }
+
         composable(Screen.ManageProfiles.route) {
             ProfileSelectionScreen(
                 onProfileSelected = {},

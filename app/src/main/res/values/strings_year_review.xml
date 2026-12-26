@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fork: Your Year in Review -->
+<resources>
+    <string name="year_review_title">Your Year in Review</string>
+    <string name="year_review_sub">Your top shows, genres and biggest binge day of the year</string>
+    <string name="year_review_loading">Reading your %1$s…</string>
+    <string name="year_review_opening">What you watched, from %1$s</string>
+    <string name="year_review_opening_so_far">What you watched so far, from %1$s</string>
+    <string name="year_review_hint">Press right to begin</string>
+    <string name="year_review_totals">You watched</string>
+    <plurals name="year_review_movies">
+        <item quantity="one">movie</item>
+        <item quantity="other">movies</item>
+    </plurals>
+    <plurals name="year_review_episodes">
+        <item quantity="one">episode</item>
+        <item quantity="other">episodes</item>
+    </plurals>
+    <plurals name="year_review_across">
+        <item quantity="one">From %1$s show</item>
+        <item quantity="other">From %1$s different shows</item>
+    </plurals>
+    <string name="year_review_batches">Anything marked watched in batches isn\'t counted.</string>
+    <string name="year_review_shows">Your top shows</string>
+    <string name="year_review_genres">Your top genres</string>
+    <string name="year_review_genres_from">From the titles you watched most</string>
+    <string name="year_review_binge">Your biggest binge day</string>
+    <string name="year_review_binge_show">Mostly %1$s (%2$s)</string>
+    <string name="year_review_month">Your busiest month was %1$s</string>
+    <string name="year_review_first">Your first watch of the year</string>
+    <string name="year_review_last">Your last watch of the year</string>
+    <string name="year_review_latest">Your latest watch</string>
+    <string name="year_review_episode">Season %1$d, episode %2$d</string>
+    <string name="year_review_summary">Your %1$s</string>
+    <string name="year_review_fact_watched">Watched</string>
+    <string name="year_review_fact_show">Top show</string>
+    <string name="year_review_fact_genre">Top genre</string>
+    <string name="year_review_fact_month">Busiest month</string>
+    <string name="year_review_too_little">Not enough to review yet</string>
+    <string name="year_review_too_little_sub">%1$s has too few dated watches for %2$s. Connecting a tracker with your history can fill this in.</string>
+    <string name="year_review_failed">Couldn\'t read your history from %1$s</string>
+    <string name="year_review_failed_sub">Press OK to try again.</string>
+</resources>

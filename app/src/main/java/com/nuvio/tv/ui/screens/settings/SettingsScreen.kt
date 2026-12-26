@@ -1409,7 +1409,9 @@ private fun SettingsDetailPane(
                 contentFocusRequesters[SettingsCategory.TRACKING]
             } else {
                 null
-            }
+            },
+            // Fork: this opens any page by its route.
+            onYearReviewClick = { onNavigateToScoutRoute(com.nuvio.tv.ui.navigation.Screen.YearReview.route) }
         )
     }
 }

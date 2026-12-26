@@ -365,6 +365,7 @@ internal val SETTINGS_SEARCH_ENTRIES: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry(R.string.tracking_ratings_title, R.string.tracking_ratings_subtitle, SettingsCategory.TRACKING),
     SettingsSearchEntry(R.string.floppy_name, 0, SettingsCategory.TRACKING),
     SettingsSearchEntry(R.string.wetrakr_name, 0, SettingsCategory.TRACKING),
+    SettingsSearchEntry(R.string.year_review_title, R.string.year_review_sub, SettingsCategory.TRACKING, keywords = listOf("wrapped", "stats", "statistics")),
     SettingsSearchEntry(R.string.trakt_library_source_title, R.string.trakt_library_source_subtitle, SettingsCategory.TRACKING),
     SettingsSearchEntry(R.string.library_transfer_row_title, R.string.library_transfer_row_subtitle, SettingsCategory.TRACKING),
     SettingsSearchEntry(R.string.trakt_watch_progress_title, R.string.trakt_watch_progress_subtitle, SettingsCategory.TRACKING),

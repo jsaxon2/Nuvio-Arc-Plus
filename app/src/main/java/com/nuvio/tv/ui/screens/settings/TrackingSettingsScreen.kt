@@ -75,6 +75,7 @@ internal fun TrackingSettingsContent(
     weTrakrViewModel: WeTrakrTrackerViewModel = hiltViewModel(),
     initialFocusRequester: FocusRequester? = null,
     standalone: Boolean = false,
+    onYearReviewClick: (() -> Unit)? = null,
     onBackPress: (() -> Unit)? = null
 ) {
     val traktState by traktViewModel.uiState.collectAsStateWithLifecycle()
@@ -243,6 +244,7 @@ internal fun TrackingSettingsContent(
 
     TrackingSettingsOverview(
         standalone = standalone,
+        onYearReviewClick = onYearReviewClick,
         traktState = traktState,
         simklState = simklState,
         mdbListState = mdbListState,
@@ -679,6 +681,7 @@ internal fun TrackingSettingsContent(
 @Composable
 internal fun TrackingSettingsOverview(
     standalone: Boolean = true,
+    onYearReviewClick: (() -> Unit)? = null,
     traktState: TraktUiState,
     simklState: SimklSettingsUiState,
     mdbListState: MdbListTrackerUiState,
@@ -809,6 +812,17 @@ internal fun TrackingSettingsOverview(
                                     .focusRequester(weTrakrFocusRequester)
                                     .testTag(TrackingSettingsTestTags.WETRAKR_PROVIDER)
                             )
+                        }
+                    }
+                    if (onYearReviewClick != null) {
+                        item(key = "tracking_year_review") {
+                            SettingsGroupCard {
+                                SettingsActionRow(
+                                    title = stringResource(R.string.year_review_title),
+                                    subtitle = stringResource(R.string.year_review_sub),
+                                    onClick = onYearReviewClick
+                                )
+                            }
                         }
                     }
                     item(key = "tracking_sources") {
