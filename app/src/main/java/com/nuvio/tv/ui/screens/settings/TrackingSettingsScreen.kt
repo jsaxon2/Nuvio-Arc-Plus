@@ -142,14 +142,14 @@ internal fun TrackingSettingsContent(
     LaunchedEffect(
         activeProvider,
         dismissOnConnected,
-        traktState.mode,
+        traktState.isWorking,
         simklState.mode,
         mdbListState.isConnected,
         floppyState.isConnected,
         weTrakrState.isConnected
     ) {
         val connected = when (dismissOnConnected) {
-            TrackingProviderId.TRAKT -> traktState.mode == TraktConnectionMode.CONNECTED
+            TrackingProviderId.TRAKT -> traktState.isWorking
             TrackingProviderId.SIMKL -> simklState.mode == SimklConnectionMode.CONNECTED
             TrackingProviderId.MDBLIST -> mdbListState.isConnected
             TrackingProviderId.FLOPPY -> floppyState.isConnected
@@ -196,7 +196,7 @@ internal fun TrackingSettingsContent(
         when (provider) {
             TrackingProviderId.TRAKT -> {
                 if (traktState.mode == TraktConnectionMode.CONNECTED) {
-                    dismissOnConnected = null
+                    dismissOnConnected = provider.takeIf { traktState.needsNewSignIn }
                 } else {
                     dismissOnConnected = provider
                     if (traktState.mode == TraktConnectionMode.DISCONNECTED && !traktState.isLoading) {
@@ -321,7 +321,7 @@ internal fun TrackingSettingsContent(
                     disconnectProvider = TrackingProviderId.TRAKT
                 },
                 onDismiss = {
-                    if (traktState.mode != TraktConnectionMode.CONNECTED) {
+                    if (traktState.mode != TraktConnectionMode.CONNECTED || (traktState.needsNewSignIn && traktState.isLoading)) {
                         traktViewModel.onCancelDeviceFlow()
                     }
                     activeProvider = null
@@ -725,7 +725,7 @@ internal fun TrackingSettingsOverview(
     val mdbListPresentation = mdbListConnectionPresentation(mdbListState)
     val floppyPresentation = floppyConnectionPresentation(floppyState)
     val weTrakrPresentation = weTrakrConnectionPresentation(weTrakrState)
-    val traktConnected = traktState.mode == TraktConnectionMode.CONNECTED
+    val traktConnected = traktState.mode == TraktConnectionMode.CONNECTED || traktState.needsNewSignIn
     val traktProgressActive = trackingState.watchProgressSource == WatchProgressSource.TRAKT
 
     val content: @Composable () -> Unit = {
@@ -1036,6 +1036,11 @@ private fun traktConnectionPresentation(state: TraktUiState): TrackingConnection
             subtitle = stringResource(R.string.tracking_connecting_provider, stringResource(R.string.trakt_name)),
             value = stringResource(R.string.tracking_status_connecting),
             color = NuvioTheme.colors.Info
+        )
+        state.mode == TraktConnectionMode.CONNECTED && state.needsNewSignIn -> TrackingConnectionPresentation(
+            subtitle = stringResource(R.string.trakt_needs_new_sign_in),
+            value = stringResource(R.string.trakt_sign_in_again),
+            color = NuvioTheme.colors.Warning
         )
         state.mode == TraktConnectionMode.CONNECTED -> TrackingConnectionPresentation(
             subtitle = stringResource(

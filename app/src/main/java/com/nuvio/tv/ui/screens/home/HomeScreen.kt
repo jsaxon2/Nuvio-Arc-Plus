@@ -215,6 +215,7 @@ fun HomeScreen(
                     videoUrl = viewModel.trailerPreviewUrlsState[itemId],
                     audioUrl = viewModel.trailerPreviewAudioUrlsState[itemId]
                 )
+                HeroBackdropState.updateForCard(item)
                 if (noirDolly?.open { onContinueWatchingDetails(item) } != true) onContinueWatchingDetails(item)
             } else {
                 onContinueWatchingClick(item)
@@ -229,6 +230,7 @@ fun HomeScreen(
                 videoUrl = viewModel.trailerPreviewUrlsState[itemId],
                 audioUrl = viewModel.trailerPreviewAudioUrlsState[itemId]
             )
+            HeroBackdropState.updateForCard(item)
             onContinueWatchingDetails(item)
         }
     }
@@ -537,6 +539,7 @@ fun HomeScreen(
                     StartupAuthNotice.NUVIO -> stringResource(R.string.auth_notice_nuvio_logged_out)
                     StartupAuthNotice.TRAKT -> stringResource(R.string.auth_notice_trakt_logged_out)
                     StartupAuthNotice.TRAKT_RESTORED -> stringResource(R.string.backup_trakt_sign_in_again)
+                    StartupAuthNotice.TRAKT_APP_CHANGED -> stringResource(R.string.trakt_app_changed_sign_in_again)
                 },
                 maxLines = 2,
                 textColor = NuvioTheme.colors.Warning,
@@ -585,7 +588,7 @@ fun HomeScreen(
             mixItem = item,
             onDismiss = { posterOptionsTarget = null },
             onDetails = {
-                onNavigateToDetail(item.id, item.apiType, selectedPoster.addonBaseUrl)
+                posterOpener(onNavigateToDetail)(item, selectedPoster.addonBaseUrl)
                 posterOptionsTarget = null
             },
             onToggleLibrary = {

@@ -3054,14 +3054,12 @@
     <string name="supporters_error_load">A támogatók betöltése sikertelen.</string>
     <string name="contributors_error_load">A közreműködők betöltése sikertelen.</string>
     <string name="sponsors_error_load">A szponzorok betöltése sikertelen.</string>
-    <string name="contributors_error_api_not_configured">A közreműködők API nincs konfigurálva.</string>
     <string name="contributors_error_api_http">Közreműködők API hiba: %1$d</string>
     <string name="supporters_error_api_http">Adományok API hiba: %1$d</string>
     <string name="sponsors_error_api_http">Szponzorok API hiba: %1$d</string>
 
     <!-- Contributor role badges -->
     <string name="contributor_role_translator">Fordító</string>
-    <string name="contributor_role_maintainer">Karbantartó</string>
     <string name="network_error_empty_response_body">Üres választörzs (body)</string>
     <string name="network_error_unknown">Ismeretlen hiba történt</string>
     <string name="network_fast_error_script_path_missing">fast.com: szkript elérési útja nem található</string>
@@ -3424,7 +3422,7 @@
     <string name="audio_surround_mode_manual">Kézi</string>
     <string name="audio_surround_mode_manual_desc">Formátumonként megadhatod, hogy a hangrendszered tudja-e dekódolni. Akkor használd, ha az automatikus jelentés hibás.</string>
     <string name="audio_surround_tv_arc_soundbar">A hang a tévén keresztül jut el a soundbarhoz (ARC)</string>
-    <string name="audio_surround_tv_arc_soundbar_sub">Dolby Digital 5.1-ben küldi azokat a formátumokat, amelyeket a soundbar nem fogad, a többi dekódolt hangot pedig sztereóként. A Dolby Digitalt és a Dolby Digital Plust változatlanul átengedi.</string>
+    <string name="audio_surround_tv_arc_soundbar_sub">Hagyd kikapcsolva, ha a soundbar eARC-ot használ. Dolby Digital 5.1-ben küldi azokat a formátumokat, amelyeket a soundbar nem fogad, a többi dekódolt hangot pedig sztereóként. A Dolby Digitalt és a Dolby Digital Plust változatlanul átengedi.</string>
     <string name="audio_surround_allow_ac3">Dolby Digital (AC-3) képes erősítő</string>
     <string name="audio_surround_allow_ac3_sub">Kikapcsolva az alkalmazás PCM-re dekódolja az AC-3-at. Csak akkor kapcsold ki, ha az erősítőd vagy a tévéd nem tudja dekódolni az AC-3-at.</string>
     <string name="audio_surround_allow_eac3">Dolby Digital Plus (E-AC-3) képes erősítő</string>
@@ -3434,7 +3432,7 @@
     <string name="audio_surround_allow_dts">DTS képes erősítő</string>
     <string name="audio_surround_allow_dts_sub">Kikapcsolva PCM-re dekódolja a DTS-t. Kapcsold ki, ha az erősítőd vagy a tévéd nem tudja dekódolni a DTS-t - néhány tévé már nem licenceli.</string>
     <string name="audio_surround_allow_dtshd">DTS-HD képes erősítő</string>
-    <string name="audio_surround_allow_dtshd_sub">A DTS-HD MA, a HRA és a DTS:X tartozik ide. Kikapcsolva PCM-re dekódol, és a DTS:X elvész. Kapcsold ki, ha az erősítőd a DTS-t kezeli, de a DTS-HD-t nem.</string>
+    <string name="audio_surround_allow_dtshd_sub">A DTS-HD MA, a HRA és a DTS:X tartozik ide. Kikapcsolva sima DTS-t küld, ha lehet, különben PCM-et, és a DTS:X elvész. Kapcsold ki, ha az erősítőd a DTS-t kezeli, de a DTS-HD-t nem.</string>
     <string name="audio_surround_transcode_denied">Letiltott formátumok átkódolása AC-3-ra</string>
     <string name="audio_surround_transcode_denied_sub">A fent kikapcsolt formátumokat PCM helyett Dolby Digital 5.1-re kódolja újra. 2 csatornás PCM-re korlátozott erősítőkhöz; hagyd kikapcsolva, ha a tiéd fogad többcsatornás PCM-et.</string>
     <string name="audio_surround_channel_target">Dekódolás csatornacélja</string>
@@ -3463,7 +3461,7 @@
     <string name="diag_value_el_all_layers_fmt">%1$s · RPU + BL + EL, mindhárom réteg használva</string>
     <string name="diag_value_el_converted_fmt">%1$s · BL + RPU, 8.1-re konvertálva (EL nincs használva)</string>
     <string name="diag_value_el_base_only_fmt">%1$s · csak BL (RPU és EL nincs használva)</string>
-    <string name="diag_label_dv_hdr_mastering">DV HDR mastering</string>
+    <string name="diag_label_dv_hdr_mastering">DV HDR masterelés</string>
     <string name="diag_label_dv_rpu_drops">DV RPU eldobások</string>
     <string name="sub_tertiary_lang">Harmadlagos nyelv</string>
     <string name="sub_addon_subtitles">Bővítményfeliratok</string>
@@ -3593,7 +3591,7 @@
     <string name="playback_buffer_back_fitted">A Cél puffer mérete értékén belül marad. %1$d MB-nál az alkalmazás legfeljebb kb. %2$d s-ot tart meg belőle (%3$d MB 80 Mbit/s-nál), így legalább 5 s marad előre.</string>
     <string name="playback_buffer_back_fitted_none">A Cél puffer mérete értékén belül marad. %1$d MB-nál nincs hely rá, ezért az alkalmazás helyette 5 s-ot tart előre.</string>
     <string name="playback_buffer_managed_desc">A lejátszás indításakor szabad memória alapján állítja be a puffert, és csökkenti, ha az eszköznek kevés a memóriája. Kapcsold ki, ha a Cél puffer mérete értékét magad választanád: ilyenkor az alkalmazás megtartja a választott méretet, ha fogy a memória, és ha az eszköznek tényleg elfogy, az Android bezárhatja a lejátszót. Kis eszközökön a nagyobb méret akadozást okozhat.</string>
-    <string name="playback_buffer_target_size_sub">A videó előre pufferelésére használt memória. A felső határ az eszköz teljes memóriájához igazodik. Ha a Managed memory budget be van kapcsolva, az alkalmazás a lejátszás indításakor szabad memória alapján állítja be a méretet, és memóriahiány idején kisebbre veszi a puffert.</string>
+    <string name="playback_buffer_target_size_sub">A videó előre pufferelésére használt memória. A felső határ az eszköz teljes memóriájához igazodik. Ha a Kezelt memóriakeret be van kapcsolva, az alkalmazás a lejátszás indításakor szabad memória alapján állítja be a méretet, és memóriahiány idején kisebbre veszi a puffert.</string>
     <string name="playback_buffer_target_stutter_warning">Ennek az eszköznek %1$s memóriája van. %2$d MB felett a lejátszás akadozhat.</string>
     <string name="playback_buffer_allow_large_desc">A Cél puffer mérete legfeljebb 2 GB lehet. Csak 4 GB vagy több memóriájú eszközökhöz; kisebbeken a nagy méret akadozást vagy összeomlást okoz.</string>
     <string name="playback_net_auto_speedup">Automatikus gyorsítás</string>
@@ -3900,7 +3898,7 @@
     <string name="seek_thumbnails_time_left_minutes">Kb. %1$d min %2$d s van hátra</string>
     <string name="seek_thumbnails_count">%1$d / %2$d</string>
     <string name="seek_thumbnails_start_now">Megtekintés indítása most</string>
-    <string name="seek_thumbnails_settings_hint">Be- vagy kikapcsolható itt: Beállítások › Lejátszás › Player Interface</string>
+    <string name="seek_thumbnails_settings_hint">Be- vagy kikapcsolható itt: Beállítások › Lejátszás › Lejátszó felülete</string>
     <string name="seek_thumbnails_progress_chip">Miniatűrök %1$d%%</string>
     <string name="party_title">Nézőparti</string>
     <string name="party_settings_subtitle">Nézzétek ugyanazt ugyanabban a pillanatban, más-más otthonból</string>
@@ -4032,7 +4030,7 @@
     <string name="party_avatar_set_lorelei">Rajzolt arcok</string>
     <string name="party_avatar_set_notionists">Vázlatfigurák</string>
     <string name="party_avatar_set_bottts">Robotok</string>
-    <string name="party_avatar_set_pixel_art">Pixel art</string>
+    <string name="party_avatar_set_pixel_art">Pixelgrafika</string>
     <string name="party_avatar_set_thumbs">Hüvelykujjak</string>
     <string name="party_invite_leaves_current">A csatlakozással kilépsz a mostani partiból.</string>
     <string name="layout_episode_synopsis_under_row">Epizódismertető a sor alatt</string>

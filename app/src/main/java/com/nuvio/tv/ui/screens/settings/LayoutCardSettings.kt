@@ -54,10 +54,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Border
-import androidx.tv.material3.Button
-import androidx.tv.material3.ButtonDefaults
-import androidx.tv.material3.Card
-import androidx.tv.material3.CardDefaults
+import com.nuvio.tv.ui.light.Button
+import com.nuvio.tv.ui.light.ButtonDefaults
+import com.nuvio.tv.ui.light.Card
+import com.nuvio.tv.ui.light.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
@@ -204,6 +204,14 @@ internal fun LayoutContinueWatchingSection(
                 ContinueWatchingSortMode.LAST_AIRED -> stringResource(R.string.layout_cw_sort_last_aired)
             },
             onClick = { showSortModeDialog = true }
+        )
+    }
+    uiState.tvHomeRowShown?.let { shown ->
+        SettingsToggleRow(
+            title = stringResource(R.string.layout_cw_tv_home),
+            subtitle = stringResource(R.string.layout_cw_tv_home_sub),
+            checked = shown,
+            onToggle = { onEvent(LayoutSettingsEvent.SetTvHomeRow(!shown)) }
         )
     }
 

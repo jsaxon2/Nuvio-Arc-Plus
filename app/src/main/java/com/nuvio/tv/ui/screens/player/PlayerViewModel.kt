@@ -1202,6 +1202,8 @@ class PlayerViewModel @Inject constructor(
         postPlayRecommendationController.returnToPlayer()
     }
 
+    fun dropPausedThumbnail() = controller.dropPausedThumbnail()
+
     fun scheduleHideControls() {
         controller.scheduleHideControls()
     }

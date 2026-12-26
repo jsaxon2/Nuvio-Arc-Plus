@@ -68,6 +68,7 @@ class UpdateViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(UpdateUiState())
     val uiState: StateFlow<UpdateUiState> = _uiState.asStateFlow()
     private var updateCheckJob: Job? = null
+    private var installJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -303,7 +304,9 @@ class UpdateViewModel @Inject constructor(
         }
     }
 
+    /** Copying the APK into an install session takes many seconds on a slow box; a second press meanwhile does nothing. */
     fun installUpdateOrRequestPermission() {
+        if (installJob?.isActive == true) return
         val apkPath = _uiState.value.downloadedApkPath ?: return
         val apkFile = File(apkPath)
         if (!apkFile.exists()) {
@@ -316,7 +319,7 @@ class UpdateViewModel @Inject constructor(
             return
         }
 
-        viewModelScope.launch {
+        installJob = viewModelScope.launch {
             val validation = withContext(Dispatchers.IO) {
                 runCatching {
                     ApkInstaller.validateUpdate(context, apkFile, _uiState.value.update?.versionCode,

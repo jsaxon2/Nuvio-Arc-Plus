@@ -928,7 +928,7 @@ class StreamScreenViewModel @Inject constructor(
                         answeredBy(key, allButPlugins, searching, usenetOwed(streams))
                     }
                     StreamChoice.canStartNow(StreamChoice.rank(streams, base, runtimeMs = runtimeMs(), originalLanguage = contentLanguage, anime = animeTitle(),
-                        airingSeason = airingSeason()), base, answered)
+                        airingSeason = airingSeason()), base, answered, com.nuvio.tv.core.player.BusyHosts.app.busyIn(streams))
                 }
                 if (!ready) return false
                 val waitMs = rules.sourcePriority?.waitMs ?: 0L
@@ -1013,6 +1013,7 @@ class StreamScreenViewModel @Inject constructor(
                         )
                     }.takeUnless { resolvedAutoPlayTarget || autoPlayHandledForSession }
                 } else null
+                val bingeGroupMatch = com.nuvio.tv.core.player.BusyHosts.app.early(earlyBingeGroupMatch)
 
                 // Auto-select only after all addons have responded or the
                 // configured timeout has elapsed. This gives slower addons a
@@ -1065,7 +1066,7 @@ class StreamScreenViewModel @Inject constructor(
                         }
                     }.takeUnless { resolvedAutoPlayTarget || autoPlayHandledForSession }
                 } else null
-                val selectedAutoPlayStream = partyPick ?: serverFirst ?: earlyBingeGroupMatch ?: if (!shouldAutoSelect) {
+                val firstAutoPlayStream = partyPick ?: serverFirst ?: bingeGroupMatch.now ?: if (!shouldAutoSelect) {
                     null
                 } else {
                     val gateT0 = SystemClock.elapsedRealtime()
@@ -1075,7 +1076,7 @@ class StreamScreenViewModel @Inject constructor(
                             videoId = videoId,
                             season = season,
                             episode = episode
-                        ),
+                        )?.takeUnless { com.nuvio.tv.core.player.BusyHosts.app.isBusy(it.winner) },
                         snapshot = SelectionSnapshot(
                             inputs = autoPlayInputs,
                             installedAddonOrder = installedAddonOrder,
@@ -1120,6 +1121,8 @@ class StreamScreenViewModel @Inject constructor(
                         }
                     }
                 }
+                val selectedAutoPlayStream = firstAutoPlayStream
+                    ?: bingeGroupMatch.lastResort?.takeIf { shouldAutoSelect && !resolvedAutoPlayTarget && !autoPlayHandledForSession }
                 // APPLY_SPLIT: a residual of up to ~900 ms sits between the
                 // stream list arriving and the sources_ready mark below. Everything
                 // timed here runs on Dispatchers.Main.immediate via viewModelScope,
@@ -1368,6 +1371,7 @@ class StreamScreenViewModel @Inject constructor(
                                         airingSeason = airingSeason()
                                     )
                                 }.takeUnless { resolvedAutoPlayTarget || autoPlayHandledForSession }
+                                    .let { com.nuvio.tv.core.player.BusyHosts.app.early(it).now }
                                 if (earlyMatch != null) {
                                     resolvedAutoPlayTarget = true
                                     autoSelectTriggered = true
@@ -2793,7 +2797,7 @@ class StreamScreenViewModel @Inject constructor(
         } else emptyList()
         val matches = byFilename.ifEmpty { byInfoHash }
         if (matches.isEmpty()) return null
-        return StreamQualityRank.rank(matches, debridPreferences).firstOrNull()
+        return com.nuvio.tv.core.player.BusyHosts.app.freeFirst(matches) { StreamQualityRank.rank(it, debridPreferences).firstOrNull() }
     }
 
     override fun onCleared() {

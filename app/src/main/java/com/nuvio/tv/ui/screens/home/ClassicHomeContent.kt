@@ -647,13 +647,7 @@ fun ClassicHomeContent(
                     showBackdrop = false,
                     onItemFocus = handleHeroFocus,
                     initialActiveIndex = savedHeroIndex.intValue,
-                    onItemClick = { item ->
-                        onNavigateToDetail(
-                            item.id,
-                            item.apiType,
-                            ""
-                        )
-                    }
+                    onItemClick = { item -> posterOpener(onNavigateToDetail)(item, "") }
                 )
             }
         }
@@ -746,19 +740,7 @@ fun ClassicHomeContent(
                     onStartFromBeginning = onContinueWatchingStartFromBeginning,
                     showManualPlayOption = showContinueWatchingManualPlayOption,
                     onPlayManually = onContinueWatchingPlayManually,
-                    onDetailsClick = { item ->
-                        onNavigateToDetail(
-                            when (item) {
-                                is ContinueWatchingItem.InProgress -> item.progress.contentId
-                                is ContinueWatchingItem.NextUp -> item.info.contentId
-                            },
-                            when (item) {
-                                is ContinueWatchingItem.InProgress -> item.progress.contentType
-                                is ContinueWatchingItem.NextUp -> item.info.contentType
-                            },
-                            ""
-                        )
-                    },
+                    onDetailsClick = onContinueWatchingDetails,
                     onRemoveItem = { item ->
                         val contentId = when (item) {
                             is ContinueWatchingItem.InProgress -> item.progress.contentId
@@ -831,7 +813,7 @@ fun ClassicHomeContent(
                     title = stringResource(R.string.upcoming_section_title),
                     onItemClick = { item ->
                         // Fork: unaired Upcoming episodes open the details page instead of trying to play.
-                        onNavigateToDetail(item.contentId(), item.contentType(), "")
+                        onContinueWatchingDetails(item)
                     },
                     onStartFromBeginning = onContinueWatchingStartFromBeginning,
                     showManualPlayOption = showContinueWatchingManualPlayOption,
@@ -890,9 +872,7 @@ fun ClassicHomeContent(
                         comingUpPendingScrollToStart.intValue = 0
                     }
                 }
-                val openComingUp: (ContinueWatchingItem) -> Unit = { item ->
-                    (item as? ContinueWatchingItem.NextUp)?.info?.let { onNavigateToDetail(it.contentId, it.contentType, "") }
-                }
+                val openComingUp = remember(onNavigateToDetail) { comingUpOpener(onNavigateToDetail) }
                 ContinueWatchingSection(
                     items = uiState.comingUpItems,
                     title = stringResource(R.string.calendar_coming_up_title),
@@ -1008,9 +988,7 @@ fun ClassicHomeContent(
                         isItemWatched = isCatalogItemWatched,
                         onItemLongPress = onCatalogItemLongPress,
                         seeAllLabel = catalogSeeAllLabel,
-                        onItemClick = { id, type, addonBaseUrl ->
-                            onNavigateToDetail(id, type, addonBaseUrl)
-                        },
+                        onItemClick = remember(catalogRow.items, onNavigateToDetail) { rowPosterOpener(catalogRow.items, onNavigateToDetail) },
                         onSeeAll = {
                             onNavigateToCatalogSeeAll(
                                 catalogRow.catalogId,

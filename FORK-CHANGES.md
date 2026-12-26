@@ -64,6 +64,8 @@ tube. Unit tests are included where the logic is testable; the commit messages e
 ## Details page
 
 - **TMDB reviews** as an alternative to Trakt reviews (setting), with the TMDB logo in the review popup.
+- **Icons centred in the round buttons**: they sat 6 to 7 pixels too high on the details page, and the label under a
+  button started at its left edge instead of its middle.
 - **Resume button shows progress**: a thin bar inside the button in the theme colour; the track goes dark
   while the V2 button is focused so it stays readable.
 - **Episode card progress bar** matches the Continue Watching card and sits clear of the focus border, so it
@@ -185,6 +187,11 @@ tube. Unit tests are included where the logic is testable; the commit messages e
 
 ## Trackers and data
 
+- **Your Year in Review** (Settings > Tracking): your year as a short slideshow - films, episodes and time watched, top
+  shows and genres, the longest day, the busiest months, the first and last thing you watched. It reads the tracker you
+  use (Trakt, Simkl, MDBList or WeTrakr), or Nuvio's own list without one. Episodes marked watched in one go are left
+  out, as they were not watched then. Only Trakt keeps every play; the others keep the latest date per title. If the
+  tracker can't be reached it says so instead of showing part of a year. Last year's review stays until the end of June.
 - **Trakt sign-in with a client id alone**: PKCE apps get no client secret, so the secret is optional.
 - **MDBList ratings cached for 7 days** (titles with no ratings for 2) instead of 12 hours, which kept a
   free-tier key under its 1,000 requests a day across three TVs. Failed requests (a hit limit) are never
