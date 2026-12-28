@@ -78,6 +78,7 @@ internal fun playerControlLabel(action: PlayerControlAction, playing: Boolean = 
     PlayerControlAction.SPEED -> R.string.cd_playback_speed
     PlayerControlAction.ASPECT -> R.string.cd_aspect_ratio
     PlayerControlAction.EXTERNAL -> R.string.cd_open_external_player
+    PlayerControlAction.WATCH_ELSEWHERE -> R.string.film_share_title
     PlayerControlAction.ENGINE -> R.string.cd_switch_player_engine
     PlayerControlAction.REPORT -> R.string.player_report_issue
     PlayerControlAction.WATCH_PARTY -> R.string.party_title
@@ -98,6 +99,7 @@ internal fun playerControlIcon(action: PlayerControlAction, playing: Boolean): I
     PlayerControlAction.SPEED -> Icons.Default.Speed
     PlayerControlAction.ASPECT -> Icons.Default.AspectRatio
     PlayerControlAction.EXTERNAL -> Icons.AutoMirrored.Filled.OpenInNew
+    PlayerControlAction.WATCH_ELSEWHERE -> Icons.Default.Devices
     PlayerControlAction.ENGINE -> Icons.Default.SwapHoriz
     PlayerControlAction.REPORT -> Icons.Default.BugReport
     PlayerControlAction.WATCH_PARTY -> Icons.Default.Groups
@@ -129,6 +131,7 @@ private fun actionCallback(action: PlayerControlAction, actions: V2PlayerActions
     PlayerControlAction.SPEED -> actions.speed
     PlayerControlAction.ASPECT -> actions.aspect
     PlayerControlAction.EXTERNAL -> actions.external
+    PlayerControlAction.WATCH_ELSEWHERE -> actions.watchElsewhere
     PlayerControlAction.ENGINE -> actions.engine
     PlayerControlAction.REPORT -> actions.report
     PlayerControlAction.WATCH_PARTY -> actions.party
@@ -161,6 +164,8 @@ internal fun PlayerCustomControls(
     val v2 = LocalV2Appearance.current != null
     val appearance = LocalV2Appearance.current
     val chromePolicy = playerControlChromePolicy(v2, appearance?.playerChromeStyle == PlayerChromeStyle.CONTROL_DECK, appearance?.visualStyle?.blursPage == true)
+    val readable = com.nuvio.tv.ui.v2.components.readablePlayerControls()
+    val barTopPx = remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     val root = LocalView.current
     val deckAvailable = playerControlDeckAvailable(layout, available, state.showMoreDialog)
@@ -210,7 +215,8 @@ internal fun PlayerCustomControls(
     }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(260.dp)
+        if (readable) com.nuvio.tv.ui.v2.components.PlayerControlsShade(barTopPx, subtitles = state.subtitlesOn, upper = state.osdClockEnabled)
+        else Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(260.dp)
             .background(Brush.verticalGradient(listOf(Color.Transparent,
                 com.nuvio.tv.ui.v2.components.arcPageColor(Color.Black).copy(alpha = chromePolicy.backgroundAlpha)))))
         PlayerControlChrome(v2, Modifier.align(Alignment.BottomCenter).verticalScroll(rememberScrollState()),
@@ -224,15 +230,18 @@ internal fun PlayerCustomControls(
                     Modifier.sizeIn(maxWidth = 300.dp, maxHeight = 64.dp), contentScale = ContentScale.Fit,
                     alignment = Alignment.CenterStart, onError = { failed = true })
                 else Text(title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = com.nuvio.tv.ui.components.titleStyle(MaterialTheme.typography.titleLarge))
+                    style = com.nuvio.tv.ui.components.titleStyle(MaterialTheme.typography.titleLarge)
+                        .copy(shadow = com.nuvio.tv.ui.v2.components.playerTitleShadow()))
                 PlayerSecondaryMetadata(state, chapter = rememberCurrentChapter(viewModel, state.chapters))
                 if (playerBadges.isNotEmpty()) PlayerBadges(playerBadges)
             }
             }, timeline = {
             if (hasSeekTimeline) Box(Modifier.fillMaxWidth().onGloballyPositioned { coordinates ->
-                if (root.height > 0) onSkipAnchorChanged(with(density) {
-                    (root.height - coordinates.positionInRoot().y).toDp() + 8.dp
-                })
+                if (root.height > 0) {
+                    val barTop = root.height - coordinates.positionInRoot().y
+                    barTopPx.intValue = barTop.toInt()
+                    onSkipAnchorChanged(with(density) { barTop.toDp() + 8.dp })
+                }
             }) {
                 PlayerControlsProgressBarHost(viewModel, progressFocus,
                     upFocusRequester = progressUpFocus,

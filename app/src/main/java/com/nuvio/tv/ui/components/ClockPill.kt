@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.components
 
+import com.nuvio.tv.ui.theme.smallText
 import android.text.format.DateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -42,7 +43,7 @@ fun ClockPill(time: String, modifier: Modifier = Modifier, trailing: String? = n
     ) {
         Text(
             text = time,
-            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = smallText(14.sp), fontWeight = FontWeight.SemiBold),
             color = Color.White
         )
         if (trailing != null) {
@@ -54,7 +55,7 @@ fun ClockPill(time: String, modifier: Modifier = Modifier, trailing: String? = n
             )
             Text(
                 text = trailing,
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.sp),
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = smallText(11.sp)),
                 color = Color.White.copy(alpha = 0.7f)
             )
         }

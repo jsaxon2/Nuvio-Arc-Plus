@@ -32,7 +32,7 @@ tube. Unit tests are included where the logic is testable; the commit messages e
 - **Episodes left counts an episode from the day after it airs** when the add-on gives only a date (a plain
   date, or a stamp at midnight UTC, noon UTC as Xperience sends, or local midnight). Read as a time, it counted
   tonight's episode from the evening before or from that morning. A real air time still counts from that moment.
-- **Pill style for Continue Watching** (Layout > Continue watching style): a round picture with the watched part
+- **Pill style for Continue Watching** (Home & pages > Continue watching style): a round picture with the watched part
   as a ring around it, the title, a line with the episode and time left, and the episodes left in the top right.
   Each pill is as wide as its text between a minimum and a maximum; longer text scrolls on focus. Glass in the V2
   look (the ring area keeps its colour when the pill lights up), the card colour otherwise. Modern, Classic and
@@ -40,7 +40,7 @@ tube. Unit tests are included where the logic is testable; the commit messages e
   count goes.
 - **Coming up hands over to Continue Watching**: once an episode of a show you follow airs, it moves into
   Continue Watching (S1 E1 for a show you haven't started) with its episodes-left count.
-- **Move to Continue Watching** (Layout > Home content): when that happens. Next day (the default), or 1, 2, 4, 8, 12,
+- **Move to Continue Watching** (Home & pages > Home content): when that happens. Next day (the default), or 1, 2, 4, 8, 12,
   24, 36 or 48 hours after it airs. An episode with no air time waits until the next day, and one day more for 36 or
   48 hours. Films stay in Coming up through their day.
 - **Shuffled shows show a new episode first**: when a new episode airs past the furthest one you watched, the
@@ -75,7 +75,7 @@ tube. Unit tests are included where the logic is testable; the commit messages e
   doesn't opt in.
 - **Missing episode images filled in**: an episode with no image (or Cinemeta's, which often 404s) gets TVmaze's
   still, then one of the show's textless TMDB backdrops, spread across the episodes. TMDB's own image always wins,
-  so a real one shows once it's added. TVmaze is always tried; Settings > Layout > Detail page > "Show a scene for
+  so a real one shows once it's added. TVmaze is always tried; Settings > Home & pages > Detail page > "Show a scene for
   missing episode images" (on) can leave the rest blank. The player's episode panel and Next up card use them too.
 
 ## Player
@@ -152,7 +152,7 @@ tube. Unit tests are included where the logic is testable; the commit messages e
   job's notice used to show none). Settings > About > What's new opens those notes at any time.
 - **Thumbnails on the stats screen** (Video): "every min 98 % · every 10 s 14 % · running" - the minute grid the
   pass fills first, then every slot, and whether pictures are being made now (running, idle, done, stopped).
-- **Frame rate matching for movies only** (Playback > Video > Auto frame rate & resolution > Movies only): with
+- **Frame rate matching for movies only** (Picture > Movies only, under the frame rate row): with
   Frame Rate Matching on, movies switch the TV's frame rate and resolution as before, while episodes play at the
   TV's current mode with no wait for the switch. Pairs best with On start/stop.
 - **OSD media line**: a pill at the top left with resolution, HDR and audio (codec, Atmos, channels and the
@@ -187,7 +187,7 @@ tube. Unit tests are included where the logic is testable; the commit messages e
 
 ## Trackers and data
 
-- **Your Year in Review** (Settings > Tracking): your year as a short slideshow - films, episodes and time watched, top
+- **Your Year in Review** (Settings > Tracking & ratings): your year as a short slideshow - films, episodes and time watched, top
   shows and genres, the longest day, the busiest months, the first and last thing you watched. It reads the tracker you
   use (Trakt, Simkl, MDBList or WeTrakr), or Nuvio's own list without one. Episodes marked watched in one go are left
   out, as they were not watched then. Only Trakt keeps every play; the others keep the latest date per title. If the

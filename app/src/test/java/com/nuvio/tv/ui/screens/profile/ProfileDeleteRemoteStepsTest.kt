@@ -66,6 +66,7 @@ class ProfileDeleteRemoteStepsTest {
                 mockk(relaxed = true),
                 mockk(relaxed = true),
                 mockk<com.nuvio.tv.core.profile.ProfilePinMarks>(relaxed = true) { coEvery { refresh() } returns true },
+                mockk(relaxed = true),
                 mockk(relaxed = true)
             )
             assertRemoteDeleteSurvivesBack(viewModel, viewModel::deleteProfile)

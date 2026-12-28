@@ -143,6 +143,10 @@ internal fun episodeOverlayActionKinds(
     if (hasProgress && showResetProgress) add(EpisodeOverlayActionKind.RESET_PROGRESS)
 }
 
+/** The menu opens on Play; on the first line that works where the episode can't be played, or is playing already. */
+internal fun initialEpisodeOverlayAction(enabled: List<Boolean>, play: Int): Int =
+    if (enabled.getOrElse(play) { false }) play else enabled.indexOf(true).coerceAtLeast(0)
+
 internal fun isEpisodeOverlayActionEnabled(
     kind: EpisodeOverlayActionKind,
     isPending: Boolean,
@@ -321,7 +325,7 @@ internal fun EpisodeOptionsOverlay(
             add(action)
         }
     }
-    val initialActionIndex = actions.indexOfFirst { it.enabled }.coerceAtLeast(0)
+    val initialActionIndex = initialEpisodeOverlayAction(actions.map { it.enabled }, actions.indexOf(kindActions.first { it.first == EpisodeOverlayActionKind.PLAY }.second))
     var acceptsSelectKey by remember { mutableStateOf(false) }
 
     val hasEnabledAction = actions.any { it.enabled }

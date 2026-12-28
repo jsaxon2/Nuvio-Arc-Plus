@@ -54,6 +54,7 @@ import com.nuvio.tv.data.mediaserver.ServerPlayback
 import com.nuvio.tv.data.mediaserver.ServerPlaybackTarget
 import com.nuvio.tv.data.mediaserver.ServerStreams
 import com.nuvio.tv.data.mediaserver.serverPlaybackMessageRes
+import com.nuvio.tv.data.repository.lateGroupsMissingFrom
 import com.nuvio.tv.domain.model.AddonStreams
 import com.nuvio.tv.domain.model.Stream
 import com.nuvio.tv.domain.model.StreamBadge
@@ -82,6 +83,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -101,6 +103,8 @@ private const val TAG = "StreamScreenViewModel"
 private const val MAX_NOT_CACHED_FALLBACKS = 3
 private const val DIRECT_AUTOPLAY_HARD_TIMEOUT_MS = 60_000L
 private const val STREAM_FILTER_PAGE_SIZE = 100
+private const val FIRST_CARDS = 12
+private const val FIND_WORD_AFTER_MS = 150L
 // Fork: 150 ms (was 300) now that matching is quick, so badges follow the sources more closely.
 private const val BADGE_PUBLISH_INTERVAL_NS = 150_000_000L
 // Fork: sources badged per slice before the list is looked at again, and the cores a slice is split over.
@@ -143,7 +147,8 @@ class StreamScreenViewModel @Inject constructor(
     private val ratingLimits: com.nuvio.tv.core.ratinglimit.RatingLimitGate,
     private val profileSync: com.nuvio.tv.core.sync.ProfileSyncService,
     private val profileLocks: com.nuvio.tv.data.local.ProfileLockStateDataStore,
-    private val streamRulesSource: com.nuvio.tv.core.streamrules.StreamRulesSource
+    private val streamRulesSource: com.nuvio.tv.core.streamrules.StreamRulesSource,
+    private val filterWords: com.nuvio.tv.data.local.StreamFilterWords
 ) : ViewModel() {
 
     private val _mixHasNoSources = MutableStateFlow(false)
@@ -239,6 +244,7 @@ class StreamScreenViewModel @Inject constructor(
                 if (rules.plainList) {
                     sortOverride = null
                     visitFilters = emptyMap()
+                    visitNames = NameFilter()
                     shownMore = emptySet()
                 }
                 if (_uiState.value.allStreams.isNotEmpty()) recut()
@@ -269,11 +275,12 @@ class StreamScreenViewModel @Inject constructor(
     private var usenetSelectionStarted = false
     private var sourceChipErrorDismissJob: Job? = null
     private var sessionFillJob: Job? = null
+    private var lateServerJob: Job? = null
     private var pendingCacheSaveJob: Job? = null
     private var playedFallbackSource: Stream? = null
     private var streamBadgePresentationJob: Job? = null
     private var streamFilterExpandJob: Job? = null
-    private var streamFilterFullList: List<Stream> = emptyList()
+    @Volatile private var streamFilterFullList: List<Stream> = emptyList()
     @Volatile
     private var listSort = StreamListSort.SOURCE_ORDER
     @Volatile
@@ -286,7 +293,10 @@ class StreamScreenViewModel @Inject constructor(
     private var sortOverride: ListSort? = null
     @Volatile
     private var visitFilters: Map<FilterKey, FilterState> = emptyMap()
-    private var shownMore: Set<Tier> = emptySet()
+    @Volatile
+    private var visitNames = NameFilter()
+    private var wordJob: Job? = null
+    @Volatile private var shownMore: Set<Tier> = emptySet()
     private val listOrderLock = Any()
     private var listOrderJob: Job? = null
     @Volatile private var rankedAiringSeason: Int? = null
@@ -373,7 +383,8 @@ class StreamScreenViewModel @Inject constructor(
             episodeName = episodeName,
             runtime = runtime,
             genres = genres,
-            year = year
+            year = year,
+            listView = StreamListView(plain = streamRulesSource.now().plainList)
         )
     )
     val uiState: StateFlow<StreamScreenUiState> = _uiState.asStateFlow()
@@ -392,6 +403,13 @@ class StreamScreenViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val streamBadgeSettings = streamBadgeSettingsDataStore.settings
+    /** Kept here, like [ownSourceText], so a return from the player finds them read; null only the first time. */
+    internal val savedBadgeSettings = streamBadgeSettings.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    /** AIOStreams by its manifest, for a copy the viewer renamed. */
+    private val aioStreams = MutableStateFlow<Set<String>>(emptySet())
+    internal val ownSourceText = combine(
+        debridSettingsDataStore.settings.map(OwnSourceLayout::of), streamRulesSource.decidingAddons, aioStreams
+    ) { layout, deciding, renamed -> OwnSourceText(layout, deciding + renamed) }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private val partyState = partyRuntime.state
 
@@ -561,13 +579,7 @@ class StreamScreenViewModel @Inject constructor(
                 // stay visible until user returns from external player.
                 val keepOverlay = externalPlaybackTracker.isTracking
                 updateUiStateIfChanged {
-                    it.copy(
-                        autoPlayStream = null,
-                        autoPlayPlaybackInfo = null,
-                        isDirectAutoPlayFlow = false,
-                        showDirectAutoPlayOverlay = if (keepOverlay) true else false,
-                        directAutoPlayMessage = null
-                    )
+                    it.autoPlayConsumed(externalPlayerActive = keepOverlay)
                 }
             }
             StreamScreenEvent.OnRefresh -> {
@@ -635,6 +647,7 @@ class StreamScreenViewModel @Inject constructor(
         }
         sourceChipErrorDismissJob?.cancel()
         sessionFillJob?.cancel()
+        lateServerJob?.cancel()
         val newScope = kotlinx.coroutines.CoroutineScope(viewModelScope.coroutineContext + kotlinx.coroutines.SupervisorJob())
         streamLoadScope = newScope
         directDebridResolver.warmUp()
@@ -814,6 +827,7 @@ class StreamScreenViewModel @Inject constructor(
             } else emptySet()
             val addonsSplitT0 = SystemClock.elapsedRealtime()
             val enabledAddons = addonRepository.getInstalledAddons().first().enabledAddons()
+            aioStreams.value = enabledAddons.filter { com.nuvio.tv.core.streamrules.Aggregators.isAioStreams(it.id, it.name) }.mapTo(HashSet()) { it.displayName }
             // A title opened from a server asks the add-ons only when its ids lead to one they know,
             // so no add-on chips wait for it; their results still sort in the usual order.
             val installedAddons = if (isNativeServerRequest) emptyList() else enabledAddons
@@ -868,7 +882,10 @@ class StreamScreenViewModel @Inject constructor(
             // Read once per load, never waited on: a pick must not start later because the settings are still loading.
             val loadRules = streamRulesSource.nowFor(titleRef())
             // What SeaDex lists may come in while the add-ons are still searching; the settings stay as they were read.
-            fun rulesNow(): StreamRules = if (loadRules.isCustom) loadRules else loadRules.copy(best = streamRulesSource.nowFor(titleRef()).best)
+            fun rulesNow(): StreamRules {
+                val latest = streamRulesSource.nowFor(titleRef())
+                return loadRules.copy(best = if (loadRules.isCustom) loadRules.best else latest.best, titles = latest.titles)
+            }
             val usenetSearched = usenetSources?.ready == true && !isNativeServerRequest &&
                 contentType.lowercase() in com.nuvio.tv.core.usenet.BUILT_IN_USENET_TYPES
             val usenetSelectable = UsenetBestQualityWait.usenetSelectable(
@@ -945,8 +962,12 @@ class StreamScreenViewModel @Inject constructor(
                 return now >= priorityWaitUntilMs
             }
 
-            suspend fun applySuccess(addonStreamGroups: List<AddonStreams>, isAllLoaded: Boolean) {
+            var lateServers: List<AddonStreams> = emptyList()
+            // [mayPick] is off for server links that came after the search: they join the list, they never start by themselves.
+            suspend fun applySuccess(searchedGroups: List<AddonStreams>, isAllLoaded: Boolean, mayPick: Boolean = true) {
                 val applyT0 = SystemClock.elapsedRealtime()
+                val addonStreamGroups = searchedGroups +
+                    lateGroupsMissingFrom(searchedGroups.mapTo(HashSet()) { it.addonName }, lateServers)
                 val selectionRules = rulesNow()
                 val orderedAddonStreams = StreamAutoPlaySelector.orderAddonStreams(
                     addonStreamGroups,
@@ -990,12 +1011,12 @@ class StreamScreenViewModel @Inject constructor(
                 // Early binge group match: if we have a persisted binge group, try to
                 // match it immediately on every emission without waiting for all addons.
                 val earlyBingeGroupMatch = if (
-                    !autoPlayHandledForSession && !resolvedAutoPlayTarget && persistedBingeGroup != null && !waitForServerFirst
+                    mayPick && !autoPlayHandledForSession && !resolvedAutoPlayTarget && persistedBingeGroup != null && !waitForServerFirst
                 ) {
                     val debridPreferences = latestDebridStreamPreferences
                     withContext(Dispatchers.Default) {
                         bingeGroupFileMatch(
-                            streams = allStreams,
+                            streams = com.nuvio.tv.core.streamrules.FileTitles.right(allStreams, selectionRules.titles),
                             bingeGroup = persistedBingeGroup,
                             nextFilename = bingeGroupNextFilename,
                             infoHash = persistedInfoHash,
@@ -1025,7 +1046,7 @@ class StreamScreenViewModel @Inject constructor(
                     allButPlugins = streamRepository.sourcesAnsweredExceptPlugins(contentType, videoId, season, episode),
                     usenetOwed = usenetOwed(allStreams)
                 )
-                val shouldAutoSelect = !autoPlayHandledForSession && !resolvedAutoPlayTarget && (isAllLoaded || onlyPluginsLeft ||
+                val shouldAutoSelect = mayPick && !autoPlayHandledForSession && !resolvedAutoPlayTarget && (isAllLoaded || onlyPluginsLeft ||
                     priorityAllowsStart(allStreams, addonStreamGroups) { applySuccess(it, isAllLoaded = false) })
                 // Ranking here, on Main.immediate, costs about 350-400 ms,
                 // mostly inside DirectDebridStreamFilter.factsFor, so the
@@ -1034,7 +1055,7 @@ class StreamScreenViewModel @Inject constructor(
                 // holds, so a divergent pick is structurally excluded rather
                 // than detected. src=live with a reason is the honest fallback
                 // and must not be read as a win.
-                val partyPick = partyHostMedia?.takeIf { !partyPickDone }?.let { host ->
+                val partyPick = partyHostMedia?.takeIf { mayPick && !partyPickDone }?.let { host ->
                     com.nuvio.tv.core.party.PartyStreamMatcher
                         .pick(host.fingerprint, allStreams) { it.partyFingerprint() }
                         ?.let(allStreams::get)
@@ -1047,7 +1068,7 @@ class StreamScreenViewModel @Inject constructor(
                 }
                 // A server set to go first wins as soon as it answers with the title.
                 val serverFirst = if (
-                    directAutoPlayFlowEnabledForSession && serverFirstNames.isNotEmpty() &&
+                    mayPick && directAutoPlayFlowEnabledForSession && serverFirstNames.isNotEmpty() &&
                     !autoPlayHandledForSession && !resolvedAutoPlayTarget
                 ) {
                     val debridPreferences = latestDebridStreamPreferences
@@ -1076,7 +1097,9 @@ class StreamScreenViewModel @Inject constructor(
                             videoId = videoId,
                             season = season,
                             episode = episode
-                        )?.takeUnless { com.nuvio.tv.core.player.BusyHosts.app.isBusy(it.winner) },
+                        )?.takeUnless {
+                            com.nuvio.tv.core.player.BusyHosts.app.isBusy(it.winner) || AutoPlaySelection.isOfAnotherTitle(it, selectionRules)
+                        },
                         snapshot = SelectionSnapshot(
                             inputs = autoPlayInputs,
                             installedAddonOrder = installedAddonOrder,
@@ -1148,6 +1171,8 @@ class StreamScreenViewModel @Inject constructor(
                     resolvedAutoPlayTarget = true
                 }
 
+                // Never in the way of auto-play, whose pick goes out with the update below.
+                if (selectedAutoPlayStream == null && !_uiState.value.showDirectAutoPlayOverlay) readFirstCards(allStreams)
                 val currentFilter = _uiState.value.selectedAddonFilter?.takeIf { it in availableAddons }
                 val cut = viewOf(allStreams, currentFilter)
                 val fullFiltered = cut.streams
@@ -1180,10 +1205,12 @@ class StreamScreenViewModel @Inject constructor(
                         // Compose observes it.
                         autoPlayStream = selectedAutoPlayStream ?: it.autoPlayStream,
                         error = null,
-                        // A Usenet release (a reused one) still opening behind the overlay: the
-                        // list must not show, or a press on it would open another source over it.
-                        showDirectAutoPlayOverlay = if (directAutoPlayFlowEnabledForSession || it.autoPlayPlaybackInfo != null ||
-                            streamResolutionJob?.isActive == true) {
+                        // A source still opening behind the overlay: the list must not show,
+                        // or a press on it would open another source over it.
+                        showDirectAutoPlayOverlay = if (!mayPick) {
+                            it.showDirectAutoPlayOverlay
+                        } else if (directAutoPlayFlowEnabledForSession || it.autoPlayPlaybackInfo != null ||
+                            streamResolutionJob?.isActive == true || it.wayToPlayer != WayToPlayer.NONE) {
                             true
                         } else {
                             false
@@ -1205,11 +1232,7 @@ class StreamScreenViewModel @Inject constructor(
                     if (directAutoPlayFlowEnabledForSession && !resolvedAutoPlayTarget) {
                         directAutoPlayFlowEnabledForSession = false
                         updateUiStateIfChanged {
-                            it.copy(
-                                isDirectAutoPlayFlow = false,
-                                showDirectAutoPlayOverlay = false,
-                                directAutoPlayMessage = null
-                            )
+                            it.pickEnded()
                         }
                     }
                     return@launch
@@ -1333,11 +1356,7 @@ class StreamScreenViewModel @Inject constructor(
                                         autoPlayHandledForSession = true
                                         directAutoPlayFlowEnabledForSession = false
                                         updateUiStateIfChanged {
-                                            it.copy(
-                                                isDirectAutoPlayFlow = false,
-                                                showDirectAutoPlayOverlay = false,
-                                                directAutoPlayMessage = null
-                                            )
+                                            it.pickEnded()
                                         }
                                     }
                                 }
@@ -1354,7 +1373,7 @@ class StreamScreenViewModel @Inject constructor(
                                 val selectionRules = rulesNow()
                                 val earlyMatch = withContext(Dispatchers.Default) {
                                     bingeGroupFileMatch(
-                                        streams = allStreams,
+                                        streams = com.nuvio.tv.core.streamrules.FileTitles.right(allStreams, selectionRules.titles),
                                         bingeGroup = persistedBingeGroup,
                                         nextFilename = bingeGroupNextFilename,
                                         infoHash = persistedInfoHash,
@@ -1394,13 +1413,7 @@ class StreamScreenViewModel @Inject constructor(
                                 directAutoPlayFlowEnabledForSession = false
                             }
                             updateUiStateIfChanged {
-                                it.copy(
-                                    isLoading = false,
-                                    error = result.message,
-                                    isDirectAutoPlayFlow = false,
-                                    showDirectAutoPlayOverlay = false,
-                                    directAutoPlayMessage = null
-                                )
+                                it.pickEnded().copy(isLoading = false, error = result.message)
                             }
                         }
                         NetworkResult.Loading -> {
@@ -1530,16 +1543,21 @@ class StreamScreenViewModel @Inject constructor(
                     // reveal the manual picker now instead of holding until the hard timeout. Clear
                     // isLoading too, so an empty result set doesn't leave the screen stuck loading.
                     updateUiStateIfChanged {
-                        it.copy(
-                            isLoading = false,
-                            isDirectAutoPlayFlow = false,
-                            showDirectAutoPlayOverlay = false,
-                            directAutoPlayMessage = null
-                        )
+                        it.pickEnded().copy(isLoading = false)
                     }
                     externalPlaybackTracker.releaseAutoNextOverlay(forceRelease = true)
                 }
                 copyListReady()
+                lateServerJob?.cancel()
+                lateServerJob = viewModelScope.launch {
+                    sessionFillJob?.join()
+                    streamRepository.lateServerStreams(contentType, videoId, season, episode).collect { late ->
+                        val shown = _uiState.value.addonStreams
+                        val missing = lateGroupsMissingFrom(shown.mapTo(HashSet()) { it.addonName }, late)
+                        lateServers = late
+                        if (missing.isNotEmpty()) applySuccess(shown, isAllLoaded = false, mayPick = false)
+                    }
+                }
             }
 
             // Timeout semantics:
@@ -1569,12 +1587,7 @@ class StreamScreenViewModel @Inject constructor(
                 if (directAutoPlayFlowEnabledForSession && !resolvedAutoPlayTarget) {
                     directAutoPlayFlowEnabledForSession = false
                     updateUiStateIfChanged {
-                        it.copy(
-                            isLoading = false,
-                            isDirectAutoPlayFlow = false,
-                            showDirectAutoPlayOverlay = false,
-                            directAutoPlayMessage = null
-                        )
+                        it.pickEnded().copy(isLoading = false)
                     }
                     externalPlaybackTracker.releaseAutoNextOverlay(forceRelease = true)
                 }
@@ -1597,11 +1610,7 @@ class StreamScreenViewModel @Inject constructor(
                     autoPlayHandledForSession = true
                     directAutoPlayFlowEnabledForSession = false
                     updateUiStateIfChanged {
-                        it.copy(
-                            isDirectAutoPlayFlow = false,
-                            showDirectAutoPlayOverlay = false,
-                            directAutoPlayMessage = null
-                        )
+                        it.pickEnded()
                     }
                 }
             }
@@ -1640,13 +1649,11 @@ class StreamScreenViewModel @Inject constructor(
                     if (!resolvedAutoPlayTarget || phantomStuck) {
                         directAutoPlayFlowEnabledForSession = false
                         updateUiStateIfChanged {
-                            it.copy(
+                            it.coverDown().copy(
                                 isLoading = false,
                                 isDirectAutoPlayFlow = false,
-                                showDirectAutoPlayOverlay = false,
                                 externalPlayerOverlayVisible = false,
-                                autoPlayPlaybackInfo = null,
-                                directAutoPlayMessage = null
+                                autoPlayPlaybackInfo = null
                             )
                         }
                         externalPlaybackTracker.releaseAutoNextOverlay(forceRelease = true)
@@ -1948,14 +1955,16 @@ class StreamScreenViewModel @Inject constructor(
         // Each release is looked up by several digests: worked out off the main thread for the list on screen.
         val shown = _uiState.value.addonStreams
         val prepared = kotlinx.coroutines.withContext(Dispatchers.Default) { arranged(shown) }
+        val before = _uiState.value.allStreams.map { it.badgeMergeKey() }
         updateUiStateIfChanged { state ->
             val groups = if (state.addonStreams === shown) prepared else arranged(state.addonStreams)
             if (groups == state.addonStreams) return@updateUiStateIfChanged state
             val allStreams = groups.flattenInSearchOrder()
-            val fullFiltered = state.selectedAddonFilter?.let { filter -> allStreams.filter { it.addonGroupName == filter } } ?: allStreams
-            state.copy(addonStreams = groups, allStreams = allStreams)
-                .withCut(StreamRanking.Cut(fullFiltered, state.listView.copy(rows = rowsFor(fullFiltered), total = fullFiltered.size)))
+            state.copy(addonStreams = groups, allStreams = allStreams).withCut(viewOf(allStreams, state.selectedAddonFilter))
         }
+        // A release that failed moved down, and the ranking starts from that order.
+        val after = _uiState.value.allStreams
+        if (after.map { it.badgeMergeKey() } != before) scheduleRanking(after)
     }
 
     private fun filterByAddon(addonName: String?) {
@@ -1988,7 +1997,8 @@ class StreamScreenViewModel @Inject constructor(
     }
 
     private fun titleRef() = com.nuvio.tv.core.streamrules.TitleRef.of(
-        contentType, contentId, videoId, season, episode, genresOf(_uiState.value.genres ?: genres), contentLanguage
+        contentType, contentId, videoId, season, episode, genresOf(_uiState.value.genres ?: genres), contentLanguage,
+        contentName ?: title
     )
 
     private fun runtimeMs(): Long? {
@@ -1997,16 +2007,22 @@ class StreamScreenViewModel @Inject constructor(
         return TitleKind.lengthMs(known)
     }
 
-    private fun currentRanking(rules: StreamRules): StreamRanking? =
-        ranking?.takeIf { it.rules.version == rules.version && it.sortOverride == sortOverride }
+    /** Cards of the first links, for the moment before the ranking brings every row its own. */
+    @Volatile private var firstCards: Map<String, SourceCard> = emptyMap()
 
-    private fun rowsFor(streams: List<Stream>): List<StreamRowInfo> {
-        val current = ranking
-        return streams.map { stream ->
-            current?.shown(stream)?.let { StreamRowInfo(it.tier, it.reasons, it.alsoOn.size, it.traits, it) }
-                ?: StreamRowInfo(Tier.OTHER, emptyList())
+    private suspend fun readFirstCards(all: List<Stream>) {
+        val wanted = ranking == null && !streamRulesSource.now().plainList && streamBadgeSettings.first().showsTidyCards
+        firstCards = if (!wanted) emptyMap() else withContext(Dispatchers.Default) {
+            (all.take(FIRST_CARDS) + groupStreamsByProvider(all).take(FIRST_CARDS)).distinct()
+                .mapNotNull { stream -> SourceCard.of(stream, com.nuvio.tv.core.streamrules.StreamReader.read(stream))?.let { stream.badgeMergeKey() to it } }.toMap()
         }
     }
+
+    private fun unrankedRow(stream: Stream) =
+        StreamRowInfo(Tier.OTHER, emptyList(), card = if (firstCards.isEmpty()) null else firstCards[stream.badgeMergeKey()])
+
+    private fun currentRanking(rules: StreamRules): StreamRanking? =
+        ranking?.takeIf { it.rules.version == rules.version && it.sortOverride == sortOverride }
 
     private fun StreamScreenUiState.withCut(cut: StreamRanking.Cut): StreamScreenUiState {
         val full = cut.streams
@@ -2033,13 +2049,14 @@ class StreamScreenViewModel @Inject constructor(
         if (current == null) {
             val ordered = if (sort == ListSort.SOURCE_ORDER) groupStreamsByProvider(chosen) else chosen
             return StreamRanking.Cut(ordered, StreamListView(
-                rows = ordered.map { StreamRowInfo(Tier.OTHER, emptyList()) },
+                rows = ordered.map(::unrankedRow),
                 total = ordered.size, sort = sort, sortChanged = sortOverride != null,
                 addonOrder = sort == ListSort.SOURCE_ORDER,
-                filters = visitFilters.filterValues { it != FilterState.SHOW }, ranked = false, style = rules.style, plain = rules.plainList
+                filters = visitFilters.filterValues { it != FilterState.SHOW }, ranked = false, style = rules.style, plain = rules.plainList,
+                names = visitNames
             ))
         }
-        return current.cut(chosen, visitFilters, sort, ::groupStreamsByProvider, expanded = shownMore, capPairs = true, grouped = true)
+        return current.cut(chosen, visitFilters, sort, ::groupStreamsByProvider, expanded = shownMore, capPairs = true, grouped = true, names = visitNames)
     }
 
     private fun scheduleRanking(all: List<Stream>) {
@@ -2098,9 +2115,38 @@ class StreamScreenViewModel @Inject constructor(
     }
 
     fun clearFilters() {
-        if (visitFilters.isEmpty()) return
+        if (visitFilters.isEmpty() && visitNames == NameFilter()) return
+        wordJob?.cancel()
         visitFilters = emptyMap()
+        visitNames = NameFilter()
         recut()
+    }
+
+    fun cycleReleaseGroup(key: String) {
+        visitNames = visitNames.cycle(key)
+        recut()
+    }
+
+    fun clearReleaseGroups() {
+        visitNames = visitNames.copy(groups = emptyMap())
+        recut()
+    }
+
+    /** The texts are read off the main thread, once the viewer stops typing for a moment. */
+    fun findWord(word: String) {
+        if (word == visitNames.word) return
+        visitNames = visitNames.copy(word = word)
+        wordJob?.cancel()
+        wordJob = viewModelScope.launch(Dispatchers.Default) {
+            delay(FIND_WORD_AFTER_MS)
+            recut()
+        }
+    }
+
+    val wordsUsedBefore: Flow<List<String>> = filterWords.words
+
+    fun rememberWord(word: String) {
+        viewModelScope.launch { runCatching { filterWords.remember(word) } }
     }
 
     fun expandFilteredStreamsIfNeeded() {
@@ -2132,6 +2178,14 @@ class StreamScreenViewModel @Inject constructor(
 
     fun abandonPendingUsenetPlayback() = pendingUsenetPlayback.release()
 
+    /** A media server session opened here that no player has taken over yet. */
+    private var pendingServerUrl: String? = null
+
+    fun abandonPendingServerPlayback() {
+        pendingServerUrl?.let(serverPlayback::stop)
+        pendingServerUrl = null
+    }
+
     suspend fun resolveStreamForPlayback(stream: Stream, progressPercent: Double = 0.0): StreamPlaybackInfo? {
         usenetPlayerLaunchJob?.cancel()
         usenetPlayerLaunchJob = null
@@ -2153,7 +2207,9 @@ class StreamScreenViewModel @Inject constructor(
         if (streamResolutionJob !== selectionJob) streamResolutionJob?.cancel()
         streamResolutionJob = selectionJob
         val session = com.nuvio.tv.core.player.StreamFallbackSession(
-            stream, _uiState.value.filteredStreams.ifEmpty { _uiState.value.allStreams },
+            stream, com.nuvio.tv.core.streamrules.FileTitles.belowPick(
+                stream, _uiState.value.filteredStreams.ifEmpty { _uiState.value.allStreams }, streamRulesSource.nowFor(titleRef()).titles
+            ),
             maxAttempts = com.nuvio.tv.core.usenet.UsenetSettings.read(context).fallbackMaxAttempts,
             isEnabled = { com.nuvio.tv.core.usenet.UsenetSettings.read(context).fallbackEnabled },
             isUnplayable = { com.nuvio.tv.core.usenet.UnplayableReleases.get(context).contains(it) },
@@ -2190,7 +2246,6 @@ class StreamScreenViewModel @Inject constructor(
                     com.nuvio.tv.core.player.StreamFallbackHandoff.put(
                         streamCacheKey, playbackProfileId, result.url, session
                     )
-                    releaseResolveOverlay()
                     return result
                 }
                 session.instantInstead()?.let { copy ->
@@ -2212,20 +2267,17 @@ class StreamScreenViewModel @Inject constructor(
         usenetSelectionStarted = true
         val showLoadingStatus = playerSettingsDataStore.playerSettings.first().showPlayerLoadingStatus
         updateUiStateIfChanged {
-            it.copy(
-                showDirectAutoPlayOverlay = true,
-                directAutoPlayMessage = when {
+            it.coverForPlayer(
+                when {
                     fallbackAttempt > 0 -> com.nuvio.tv.core.player.nextStreamMessage(context, fallbackAttempt, fallbackReason)
                     showLoadingStatus -> context.getString(R.string.usenet_opening)
                     else -> null
-                },
-                playbackErrorMessage = null
+                }
             )
         }
         return try {
             val resolved = com.nuvio.tv.core.usenet.UsenetSidecar.get(context).resolve(stream, season, episode, playbackProfileId)
             pendingUsenetPlayback.replace(requireNotNull(resolved.url))
-            releaseResolveOverlay()
             // The session link ends with its session: the release itself is kept for reuse.
             getStreamForPlayback(resolved, saveLastLink = false).also { saveUsenetLastLink(stream) }
         } catch (e: CancellationException) {
@@ -2259,15 +2311,7 @@ class StreamScreenViewModel @Inject constructor(
 
         val showLoadingStatus = playerSettingsDataStore.playerSettings.first().showPlayerLoadingStatus
         updateUiStateIfChanged {
-            it.copy(
-                showDirectAutoPlayOverlay = true,
-                directAutoPlayMessage = if (showLoadingStatus) {
-                    context.getString(R.string.debrid_resolving_stream)
-                } else {
-                    null
-                },
-                playbackErrorMessage = null
-            )
+            it.coverForPlayer(if (showLoadingStatus) context.getString(R.string.debrid_resolving_stream) else null)
         }
 
         val basePlaybackInfo = getStreamForPlayback(stream)
@@ -2277,7 +2321,6 @@ class StreamScreenViewModel @Inject constructor(
 
         return when (result) {
             is DirectDebridResolveResult.Success -> {
-                releaseResolveOverlay()
                 cancelStreamsLoad()
                 val resolved = basePlaybackInfo.copy(
                     url = result.url,
@@ -2357,33 +2400,13 @@ class StreamScreenViewModel @Inject constructor(
         Log.d(TAG, "resolveStreamForPlayback: resolving YouTube stream=${stream.name} addon=${stream.addonName}")
         val showLoadingStatus = playerSettingsDataStore.playerSettings.first().showPlayerLoadingStatus
         updateUiStateIfChanged {
-            it.copy(
-                showDirectAutoPlayOverlay = true,
-                directAutoPlayMessage = if (showLoadingStatus) {
-                    context.getString(R.string.youtube_resolving_stream)
-                } else {
-                    null
-                },
-                playbackErrorMessage = null
-            )
+            it.coverForPlayer(if (showLoadingStatus) context.getString(R.string.youtube_resolving_stream) else null)
         }
 
         val resolved = youTubeStreamResolver.resolve(stream)
         if (resolved == null) {
             showDirectDebridPlaybackError(context.getString(R.string.youtube_resolution_failed), refreshStreams = false)
             return null
-        }
-        if (!_uiState.value.isDirectAutoPlayFlow) {
-            updateUiStateIfChanged {
-                it.copy(
-                    showDirectAutoPlayOverlay = false,
-                    directAutoPlayMessage = null
-                )
-            }
-        } else {
-            updateUiStateIfChanged {
-                it.copy(directAutoPlayMessage = null)
-            }
         }
         // The resolved URL stops working after a few hours, so it isn't kept for reusing the last link.
         return getStreamForPlayback(resolved, saveLastLink = false)
@@ -2392,11 +2415,7 @@ class StreamScreenViewModel @Inject constructor(
     private suspend fun prepareServerStream(stream: Stream, target: ServerPlaybackTarget): StreamPlaybackInfo? {
         val showLoadingStatus = playerSettingsDataStore.playerSettings.first().showPlayerLoadingStatus
         updateUiStateIfChanged {
-            it.copy(
-                showDirectAutoPlayOverlay = true,
-                directAutoPlayMessage = if (showLoadingStatus) context.getString(R.string.player_loading_preparing) else null,
-                playbackErrorMessage = null
-            )
+            it.coverForPlayer(if (showLoadingStatus) context.getString(R.string.player_loading_preparing) else null)
         }
         val session = try {
             serverPlayback.prepare(target)
@@ -2404,18 +2423,11 @@ class StreamScreenViewModel @Inject constructor(
             throw error
         } catch (error: Exception) {
             updateUiStateIfChanged {
-                it.copy(
-                    showDirectAutoPlayOverlay = false,
-                    directAutoPlayMessage = null,
-                    playbackErrorMessage = context.getString(error.serverPlaybackMessageRes())
-                )
+                it.coverDown().copy(playbackErrorMessage = context.getString(error.serverPlaybackMessageRes()))
             }
             return null
         }
-        updateUiStateIfChanged {
-            if (it.isDirectAutoPlayFlow) it.copy(directAutoPlayMessage = null)
-            else it.copy(showDirectAutoPlayOverlay = false, directAutoPlayMessage = null)
-        }
+        pendingServerUrl = session.url
         val playbackInfo = getStreamForPlayback(stream).copy(
             url = session.url,
             headers = session.headers.takeIf { it.isNotEmpty() },
@@ -2452,15 +2464,36 @@ class StreamScreenViewModel @Inject constructor(
         pluginManager.recordPluginProviderPlay(bingeGroup)
     }
 
-    fun onInternalPlayerLaunching(playbackInfo: StreamPlaybackInfo) {
-        pendingUsenetPlayback.handoff(playbackInfo.url)
-        usenetSelectionStarted = true
-        com.nuvio.tv.core.usenet.UsenetSidecar.peek()?.cancelPrefetch(usenetPrefetchOwner)
-        streamRepository.setLocalPluginSearchPaused(true)
-        updateUiStateIfChanged {
-            it.copy(showDirectAutoPlayOverlay = false, directAutoPlayMessage = null)
+    /** Libmpv's start does not clear Home's pictures. */
+    private fun releaseHomePictures(playbackInfo: StreamPlaybackInfo) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            val engine = playerSettingsDataStore.playerSettings.first().internalPlayerEngine
+            if (engine == com.nuvio.tv.data.local.InternalPlayerEngine.MVP_PLAYER) return@launch
+            com.nuvio.tv.core.image.PictureMemoryRelease.releaseAsPlayerOpens(
+                context,
+                com.nuvio.tv.ui.screens.player.NuvioExoPlayerPerformanceHelper.getDevicePhysicalRamBytes(context),
+                backdrop = playbackInfo.backdrop,
+                logo = playbackInfo.logo
+            )
         }
     }
+
+    fun onInternalPlayerLaunching(playbackInfo: StreamPlaybackInfo) {
+        pendingUsenetPlayback.handoff(playbackInfo.url)
+        if (pendingServerUrl == playbackInfo.url) pendingServerUrl = null
+        usenetSelectionStarted = true
+        releaseHomePictures(playbackInfo)
+        com.nuvio.tv.core.usenet.UsenetSidecar.peek()?.cancelPrefetch(usenetPrefetchOwner)
+        streamRepository.setLocalPluginSearchPaused(true)
+        updateUiStateIfChanged { it.playerOpened() }
+    }
+
+    /** The chosen source does not go on to the player for now: the list shows as it was. */
+    fun showList() = updateUiStateIfChanged { it.coverDown() }
+
+    fun onPageInFront() = updateUiStateIfChanged { it.pageInFront() }
+
+    fun onPageGone() = updateUiStateIfChanged { it.pageGone() }
 
     /**
      * Returns true if an external player is currently active (launched but not yet returned).
@@ -2491,13 +2524,16 @@ class StreamScreenViewModel @Inject constructor(
     private val hostInForeground = MutableStateFlow(true)
 
     fun onHostStopped() {
-        usenetPlayerLaunchJob?.cancel()
+        if (usenetPlayerLaunchJob?.isActive == true) {
+            usenetPlayerLaunchJob?.cancel()
+            updateUiStateIfChanged { it.coverDown().copy(externalPlayerOverlayVisible = false) }
+        }
         usenetPlayerLaunchJob = null
         abandonPendingUsenetPlayback()
         if (streamResolutionJob?.isActive == true) {
             streamResolutionJob?.cancel()
             streamResolutionJob = null
-            updateUiStateIfChanged { it.copy(showDirectAutoPlayOverlay = false, directAutoPlayMessage = null) }
+            updateUiStateIfChanged { it.coverDown() }
         }
         hostInForeground.value = false
         com.nuvio.tv.core.usenet.UsenetSidecar.peek()?.cancelPrefetch(usenetPrefetchOwner)
@@ -2534,13 +2570,7 @@ class StreamScreenViewModel @Inject constructor(
             externalPlaybackTracker.stopTracking()
         }
         streamRepository.setLocalPluginSearchPaused(false)
-        updateUiStateIfChanged {
-            it.copy(
-                showDirectAutoPlayOverlay = false,
-                directAutoPlayMessage = null,
-                directAutoPlayProgress = null
-            )
-        }
+        updateUiStateIfChanged { it.coverDown() }
         // Secondary cover. The primary flash fix is the tracker's auto-next loader (raised in
         // MainActivity.onStart on return); this just keeps the stream-screen loader up ~0.7s so
         // the episode list can't paint underneath during the handoff. On auto-next, navigation
@@ -2555,16 +2585,7 @@ class StreamScreenViewModel @Inject constructor(
     private suspend fun resolveFallbackSource(next: Stream, tried: Set<String>): StreamPlaybackInfo? =
         resolveStreamForPlayback(next, tried)?.also {
             if (playedFallbackSource == null) playedFallbackSource = next
-            releaseResolveOverlay()
         }
-
-    /** Takes down what a debrid or Usenet resolve put on screen, keeping the direct auto-play cover itself. */
-    private fun releaseResolveOverlay() {
-        updateUiStateIfChanged { state ->
-            if (state.isDirectAutoPlayFlow) state.copy(directAutoPlayMessage = null)
-            else state.copy(showDirectAutoPlayOverlay = false, directAutoPlayMessage = null)
-        }
-    }
 
     /** The next entry in the list, after [stream], that is a ready link or a cached debrid source. */
     private fun nextCachedSourceAfter(stream: Stream, tried: Set<String>): Stream? {
@@ -2585,10 +2606,8 @@ class StreamScreenViewModel @Inject constructor(
         abandonPendingUsenetPlayback()
         directAutoPlayFlowEnabledForSession = false
         updateUiStateIfChanged {
-            it.copy(
+            it.coverDown().copy(
                 isDirectAutoPlayFlow = false,
-                showDirectAutoPlayOverlay = false,
-                directAutoPlayMessage = null,
                 autoPlayStream = null,
                 playbackErrorMessage = message
             )
@@ -2803,6 +2822,7 @@ class StreamScreenViewModel @Inject constructor(
     override fun onCleared() {
         usenetPlayerLaunchJob?.cancel()
         abandonPendingUsenetPlayback()
+        abandonPendingServerPlayback()
         pendingUsenetPlayback.externalPlayerReturned()
         streamResolutionJob?.cancel()
         com.nuvio.tv.core.usenet.UsenetSidecar.peek()?.cancelPrefetch(usenetPrefetchOwner)
@@ -3013,11 +3033,8 @@ class StreamScreenViewModel @Inject constructor(
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to start torrent stream for external player", e)
                 updateUiStateIfChanged {
-                    it.copy(
-                        showDirectAutoPlayOverlay = false,
+                    it.coverDown().copy(
                         externalPlayerOverlayVisible = false,
-                        directAutoPlayMessage = null,
-                        directAutoPlayProgress = null,
                         playbackErrorMessage = context.getString(
                             R.string.player_error_failed_start_torrent,
                             e.message ?: context.getString(R.string.error_unknown)
@@ -3122,12 +3139,7 @@ class StreamScreenViewModel @Inject constructor(
             isTorrentStreamStarted = false
         }
         updateUiStateIfChanged {
-            it.copy(
-                showDirectAutoPlayOverlay = false,
-                externalPlayerOverlayVisible = false,
-                directAutoPlayMessage = null,
-                directAutoPlayProgress = null
-            )
+            it.coverDown().copy(externalPlayerOverlayVisible = false)
         }
     }
 

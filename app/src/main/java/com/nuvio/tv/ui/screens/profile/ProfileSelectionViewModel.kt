@@ -27,6 +27,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -41,6 +42,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
+
+private const val ASKING_SHOWS_AFTER_MS = 400L
 
 sealed interface CreateProfileResult {
     data class Created(
@@ -66,6 +69,7 @@ class ProfileSelectionViewModel @Inject constructor(
     private val pinAskStore: com.nuvio.tv.core.profile.PinAskStore,
     private val atmosphereDataStore: com.nuvio.tv.data.local.AtmosphereDataStore,
     private val profilePinMarks: com.nuvio.tv.core.profile.ProfilePinMarks,
+    private val ownerPin: com.nuvio.tv.core.ratinglimit.SignOutPinGate,
     private val themeDataStore: com.nuvio.tv.data.local.ThemeDataStore
 ) : ViewModel() {
     /** Fork: each profile's theme, as Home would show it, so the logo takes the colours of the profile in focus. */
@@ -117,10 +121,43 @@ class ProfileSelectionViewModel @Inject constructor(
             onAnswer(
                 deletePin(
                     limited = limited,
-                    ownerHasPin = if (ownerId == null) false else pins?.let { it[ownerId] == true },
+                    ownerHasPin = ownerId != null && limited != false && askedOwnerHasPin(ownerId),
                     ownPin = pins?.let { it[profileId] == true }
                 )
             )
+        }
+    }
+
+    /** Whether changing a rating limit needs the main profile's PIN. */
+    fun ownerHasPin(ownerId: Int, onAnswer: (Boolean) -> Unit) {
+        viewModelScope.launch { onAnswer(askedOwnerHasPin(ownerId)) }
+    }
+
+    /** A new profile has no limit, so while another profile has one it takes the main profile's PIN. */
+    fun addingNeedsPin(ownerId: Int?, onAnswer: (Boolean) -> Unit) {
+        if (askingToAdd?.isActive == true) return
+        askingToAdd = viewModelScope.launch {
+            onAnswer(ownerId != null && ownerPin.limitOnBox() && askedOwnerHasPin(ownerId))
+        }
+    }
+
+    private var askingToAdd: kotlinx.coroutines.Job? = null
+
+    private val _askingAccount = MutableStateFlow(false)
+
+    /** The account takes a moment to say whether there is a PIN. */
+    val askingAccount: StateFlow<Boolean> = _askingAccount.asStateFlow()
+
+    private suspend fun askedOwnerHasPin(ownerId: Int): Boolean = coroutineScope {
+        val sign = launch {
+            delay(ASKING_SHOWS_AFTER_MS)
+            _askingAccount.value = true
+        }
+        try {
+            ownerPin.ownerHasPin(ownerId)
+        } finally {
+            sign.cancel()
+            _askingAccount.value = false
         }
     }
 
@@ -265,6 +302,7 @@ class ProfileSelectionViewModel @Inject constructor(
         copyFromProfileId: Int? = null,
         copyProviderCredentials: Boolean = false,
         copyServerSignIns: Boolean = false,
+        ratingLimit: com.nuvio.tv.core.ratinglimit.RatingLimit? = null,
         onComplete: (CreateProfileResult) -> Unit = {}
     ) {
         if (_isCreating.value) return
@@ -275,13 +313,22 @@ class ProfileSelectionViewModel @Inject constructor(
                 val profile = profileManager.createProfile(
                     name = name,
                     avatarColorHex = avatarColorHex,
-                    avatarId = if (local != null) null else avatarId
+                    avatarId = if (local != null) null else avatarId,
+                    ratingLimit = ratingLimit
                 )
                 if (profile != null) {
-                    localAvatars.set(profile.id, local)
-                    profileSyncService.pushToRemote()
-                    val copyResult = copyFromProfileId?.let { sourceProfileId ->
-                        copySetup(sourceProfileId, profile.id, copyProviderCredentials, copyServerSignIns)
+                    // The profile is there from here on, so nothing below may answer that it could not be made.
+                    val copyResult = try {
+                        localAvatars.set(profile.id, local)
+                        profileSyncService.pushToRemote()
+                        copyFromProfileId?.let { sourceProfileId ->
+                            copySetup(sourceProfileId, profile.id, copyProviderCredentials, copyServerSignIns)
+                        }
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        Log.e("ProfileSelectionVM", "Failed to finish the new profile", error.forLog())
+                        copyFromProfileId?.let { Result.failure<Unit>(error) }
                     }
                     refreshProfilePinStates()
                     CreateProfileResult.Created(profile, copyResult)

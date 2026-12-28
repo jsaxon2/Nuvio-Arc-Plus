@@ -1076,7 +1076,7 @@ open class MainActivity : ComponentActivity() {
                                 com.nuvio.tv.core.sync.androidtv.TvChannelRefreshJobService.scheduleImmediate(this@MainActivity)
                                 com.nuvio.tv.core.sync.androidtv.TvChannelRefreshJobService.schedulePeriodic(this@MainActivity)
                                 // Kill the process to free RAM on low-memory devices.
-                                android.os.Process.killProcess(android.os.Process.myPid())
+                                if (com.nuvio.tv.core.runtime.WorkAfterLeaving.leavingEndsArc(confirmExitEnabled)) android.os.Process.killProcess(android.os.Process.myPid())
                             }
                         } else {
                             backPressedOnce = true
@@ -1282,6 +1282,7 @@ open class MainActivity : ComponentActivity() {
                                 ) {
                                 NuvioNavHost(navController, startDestination, hideBuiltInHeaders = hideHeaders)
                                 FormatCheckHost(navController)
+                                com.nuvio.tv.ui.screens.settings.SyncTestHost(navController)
                                     // Fork: clock pill top-right on Home and the details page.
                                     val clockRoute = navController.currentBackStackEntryAsState().value?.destination?.route
                                     val screenClockEnabled by layoutPreferenceDataStore.screenClockEnabled.collectAsState(initial = true)
@@ -1463,6 +1464,7 @@ open class MainActivity : ComponentActivity() {
                         val intent = pendingLaunch ?: return@LaunchedEffect
                         if (!followsLaunchTargets) return@LaunchedEffect
                         pendingLaunchIntent.value = null
+                        com.nuvio.tv.core.synctest.SyncTest.close()
                         val contentId = intent.getStringExtra("contentId") ?: return@LaunchedEffect
                         val contentType = intent.getStringExtra("contentType") ?: return@LaunchedEffect
                         val videoId = intent.getStringExtra("videoId")
@@ -1498,6 +1500,8 @@ open class MainActivity : ComponentActivity() {
                     LaunchedEffect(navController, followsLaunchTargets, pendingDeepLink) {
                         val url = pendingDeepLink ?: return@LaunchedEffect
                         if (!followsLaunchTargets) return@LaunchedEffect
+                        // Its list stands over every page, so it would cover the one the link opens.
+                        com.nuvio.tv.core.synctest.SyncTest.close()
                         when (val deepLink = DeepLinkParser.parse(url)) {
                             is AppDeepLink.Meta -> {
                                 pendingDeepLinkUrl.value = null
@@ -1515,17 +1519,19 @@ open class MainActivity : ComponentActivity() {
                                             itemId = deepLink.id,
                                             itemType = deepLink.type
                                         )
-                                    )
+                                    ) { closePlayer(navController.playerOpen()) }
                                 }
                             }
                             AppDeepLink.ScoutAsk -> {
                                 pendingDeepLinkUrl.value = null
                                 navController.navigate(Screen.ScoutAsk.route) {
+                                    closePlayer(navController.playerOpen())
                                     launchSingleTop = true
                                 }
                             }
                             is AppDeepLink.Search -> {
                                 pendingDeepLinkUrl.value = null
+                                if (navController.playerOpen()) navController.popBackStack(Screen.Player.route, inclusive = true)
                                 com.nuvio.tv.ui.screens.search.SearchLaunchQuery.offer(deepLink.query)
                                 navigateToDrawerRoute(navController, currentRoute, Screen.Search.route)
                             }
@@ -1999,9 +2005,9 @@ open class MainActivity : ComponentActivity() {
             if (firstResume) {
                 // Home loads first; then only the trackers that are due refresh, one after another.
                 delay(FIRST_TRACKER_REFRESH_DELAY_MS)
-                trackingProgressRefreshCoordinator.refreshConnected(TrackingRefreshIntent.AUTOMATIC, oneAtATime = true)
+                trackingProgressRefreshCoordinator.refreshWhenPlayerClosed(TrackingRefreshIntent.AUTOMATIC, oneAtATime = true)
             } else {
-                trackingProgressRefreshCoordinator.refreshConnected(
+                trackingProgressRefreshCoordinator.refreshWhenPlayerClosed(
                     resumeRefreshIntent(externalPlaybackTracker.takeReturnFromPlayer())
                 )
             }

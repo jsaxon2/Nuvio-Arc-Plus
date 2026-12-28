@@ -5,6 +5,7 @@
 
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.components.dialogButtons
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -41,6 +42,7 @@ import kotlinx.coroutines.delay
 
 import com.nuvio.tv.ui.components.NuvioNoticePill
 import com.nuvio.tv.ui.theme.NuvioTheme
+import com.nuvio.tv.ui.theme.smallText
 import com.nuvio.tv.ui.theme.accentBrush
 
 import android.os.SystemClock
@@ -245,6 +247,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import com.nuvio.tv.ui.v2.components.arcSurface
 import com.nuvio.tv.ui.v2.components.SurfaceKind
+import com.nuvio.tv.ui.v2.components.seekBarShade
 
 private const val PLAYER_CONTROLS_FADE_DURATION_MS = 200
 
@@ -280,6 +283,19 @@ fun PlayerScreen(
     onOpenVideoSettings: (() -> Unit)? = null
 ) {
     com.nuvio.tv.ui.v2.components.ObsidianGlass.MarkPlayer()
+    val syncTestClip = remember { com.nuvio.tv.core.synctest.SyncTest.clipAt(viewModel.controller.initialStreamUrl) }
+    if (syncTestClip != null) {
+        SyncTestScreen(viewModel, syncTestClip) {
+            com.nuvio.tv.core.synctest.SyncTest.finished()
+            onBackPress(null, null, null, false, false)
+        }
+        return
+    }
+    // Back from a page a link opened over the test: the test is over, so its page goes too.
+    if (remember { com.nuvio.tv.core.synctest.SyncTest.isClip(viewModel.controller.initialStreamUrl) }) {
+        LaunchedEffect(Unit) { onBackPress(null, null, null, false, false) }
+        return
+    }
     val savedUiState by viewModel.uiState.collectAsState()
     val isV2 = LocalV2Appearance.current != null
     val uiState = remember(savedUiState, isV2) {
@@ -297,7 +313,10 @@ fun PlayerScreen(
         viewModel.playbackTimeline.map { PlaybackTimelineState(duration = it.duration, isLive = it.isLive) }.distinctUntilChanged()
     }.collectAsState(initial = PlaybackTimelineState())
     val customAvailable = playerControlAvailability(uiState, controlsTimeline, nativeVideoSelected,
-        viewModel.exoPlayer?.isTunnelingEnabled == true)
+        viewModel.exoPlayer?.isTunnelingEnabled == true,
+        canWatchElsewhere = remember(uiState.currentStreamUrl, uiState.showLoadingOverlay, controlsTimeline, partyState.isActive, partyState.role) {
+            viewModel.controller.canWatchElsewhere()
+        })
     val customHasTimeline = !controlsTimeline.isLive && controlsTimeline.duration > 0L
     com.nuvio.tv.ui.v2.components.PauseFrostEffect(
         paused = !uiState.isPlaying && !uiState.isBuffering && !uiState.isExoBufferingWithPlayIntent &&
@@ -778,30 +797,7 @@ fun PlayerScreen(
             com.nuvio.tv.core.player.FrameRateUtils.restoreOriginalDisplayMode(activity)
         }
     }
-    // Restore original display mode when leaving the player
-    val currentFrameRateMatchingMode by rememberUpdatedState(uiState.frameRateMatchingMode)
-    DisposableEffect(activity) {
-        onDispose {
-            if (activity != null) {
-                if (currentFrameRateMatchingMode == com.nuvio.tv.data.local.FrameRateMatchingMode.START_STOP ||
-                    com.nuvio.tv.core.player.FrameRateUtils.switchedToOtherSize
-                ) {
-                    com.nuvio.tv.core.player.PlayerExitSlot.shared.afterRelease {
-                        com.nuvio.tv.core.player.FrameRateUtils.restoreOriginalDisplayModeAfterVideoRelease(activity)
-                    }
-                } else {
-                    com.nuvio.tv.core.player.FrameRateUtils.cleanupDisplayListener()
-                    com.nuvio.tv.core.player.FrameRateUtils.clearOriginalDisplayMode()
-                }
-            }
-        }
-    }
-    // The release held after Back runs once the screen returned to is up (the fade between screens has ended).
-    DisposableEffect(Unit) {
-        onDispose {
-            com.nuvio.tv.core.player.PlayerExitSlot.shared.runSoon(com.nuvio.tv.core.player.PlayerExitSlot.BY_SCREEN)
-        }
-    }
+    PlayerDisplayModeExitEffect(activity, uiState.frameRateMatchingMode)
 
     var seenPauseFocus by remember { mutableStateOf(uiState.pauseFocusRequest) }
     val keyPresses = remember { intArrayOf(0) }
@@ -1940,14 +1936,16 @@ fun PlayerScreen(
 
         // Keep recommendation trailers and the small video window outside the UI dim layer.
         // Controls remain above that window, preserving the existing overlay ordering.
+        val certificateQuestion = uiState.certificateQuestion.matching(uiState.error)
         Box(Modifier.fillMaxSize().zIndex(3f).hdrOverlayDim(dimHdr)) {
             LoadingOverlay(
-                visible = (uiState.showLoadingOverlay || uiState.showEpisodeAutoPlayLoadingOverlay) &&
-                    uiState.error == null && !postPlayRecommendationState.isVisible,
+                visible = !postPlayRecommendationState.isVisible &&
+                    if (uiState.error == null) uiState.showLoadingOverlay || uiState.showEpisodeAutoPlayLoadingOverlay
+                    else certificateQuestion?.beforePicture == true && uiState.loadingOverlayEnabled,
                 backdropUrl = uiState.backdrop,
                 logoUrl = uiState.logo,
                 title = uiState.title,
-                message = if (uiState.isEpisodeAutoPlaySearching) {
+                message = if (certificateQuestion != null) null else if (uiState.isEpisodeAutoPlaySearching) {
                     stringResource(R.string.stream_finding_source).takeIf { uiState.showPlayerLoadingStatus }
                 } else {
                     uiState.loadingMessage.takeIf { uiState.showPlayerLoadingStatus || uiState.isTorrentStream }
@@ -1967,7 +1965,7 @@ fun PlayerScreen(
                 filename = viewModel.currentFilename.takeIf {
                     uiState.showPlayerLoadingSource && !uiState.isEpisodeAutoPlaySearching
                 },
-                progress = uiState.loadingProgress.takeUnless { uiState.isEpisodeAutoPlaySearching },
+                progress = uiState.loadingProgress.takeUnless { uiState.isEpisodeAutoPlaySearching || certificateQuestion != null },
                 modifier = Modifier
                     .fillMaxSize()
                     .zIndex(2f)
@@ -2109,7 +2107,8 @@ fun PlayerScreen(
                     .zIndex(2.7f)
             )
 
-            SeekThumbnailOverlayHost(uiState = uiState, viewModel = viewModel, modifier = Modifier.zIndex(2.65f))
+            SeekThumbnailOverlayHost(uiState = uiState, viewModel = viewModel,
+                barShown = playerControlsVisible || seekOverlayVisible, modifier = Modifier.zIndex(2.65f))
             if (!prepareVisible) {
                 SeekThumbnailProgressHint(
                     uiState = uiState,
@@ -2126,7 +2125,7 @@ fun PlayerScreen(
                     uiState.showStreamInfoOverlay || uiState.showSubtitleDelayOverlay || uiState.showSubtitleTimingDialog
                 )
             val statsCorner = uiState.statsPanelCorner
-            val subtitlesShown = uiState.selectedSubtitleTrackIndex >= 0 || uiState.selectedAddonSubtitle != null
+            val subtitlesShown = uiState.subtitlesOn
             val statsBottomClearPx = if (statsCorner.isTop) {
                 0f
             } else {
@@ -2215,10 +2214,16 @@ fun PlayerScreen(
             )
 
             // Error state
-            if (uiState.error != null) {
+            if (certificateQuestion != null) {
+                CertificateQuestionDialog(
+                    certificateQuestion,
+                    onAnswer = { viewModel.onEvent(PlayerEvent.OnAnswerCertificateQuestion(certificateQuestion, it)) }
+                )
+            } else if (uiState.error != null) {
                 val errorCard = uiState.errorCard.matching(uiState.error)
+                val errorText = uiState.error!!
                 ErrorOverlay(
-                    message = uiState.error!!,
+                    message = if (errorCard != null) errorText else remember(errorText, context) { plainPlayerError(context, errorText) },
                     title = errorCard?.title,
                     facts = errorCard?.facts,
                     onOtherSources = if (errorCard != null && !uiState.isLive) {
@@ -2416,6 +2421,8 @@ fun PlayerScreen(
                     onKeep = { viewModel.onEvent(PlayerEvent.OnQmsHintKeep) }
                 )
             }
+
+            WatchElsewhereHost(viewModel.controller)
 
             DisplayModeOverlay(
                 info = uiState.displayModeInfo,
@@ -3012,7 +3019,7 @@ fun PlayerScreen(
 }
 
 @Composable
-private fun MpvPlayerSurface(
+internal fun MpvPlayerSurface(
     viewModel: PlayerViewModel,
     isPlaying: Boolean,
     isBuffering: Boolean,
@@ -3089,7 +3096,7 @@ private fun MpvPlayerSurface(
 }
 
 @Composable
-private fun ExoPlayerSurface(
+internal fun ExoPlayerSurface(
     player: ExoPlayer,
     controller: PlayerRuntimeController,
     isPlaying: Boolean,
@@ -3907,6 +3914,7 @@ private fun PlayerControlsOverlay(
                 aspect = onToggleAspectRatio, engine = requestEngineSwitch, report = onReportPlaybackIssue,
                 more = onToggleMoreActions, external = onOpenInExternalPlayer, info = onShowStreamInfo,
                 stats = onTogglePlaybackStats, interaction = onResetHideTimer, hide = onHideControls,
+                watchElsewhere = { viewModel.controller.openWatchElsewhere() },
                 party = { viewModel.onEvent(PlayerEvent.OnShowPartyPanel) }), reportCodeVisible,
             onTitleBlockChanged = onTitleBlockChanged)
         return
@@ -4373,7 +4381,7 @@ private fun EngineSwitchConfirmDialog(
         title = stringResource(R.string.player_engine_switch_title, targetEngine),
         subtitle = stringResource(R.string.player_engine_switch_message)
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)) {
+        Row(modifier = Modifier.dialogButtons(), horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)) {
             DialogButton(
                 text = stringResource(R.string.action_switch),
                 onClick = onConfirm,
@@ -4521,7 +4529,7 @@ internal fun PillControlButton(
         onClick = onClick,
         onLongClick = onLongClick,
         modifier = modifier
-            .nuvioControlSurface(RoundedCornerShape(50))
+            .nuvioControlSurface(RoundedCornerShape(50), overFilm = true)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .then(
                 if (upFocusRequester != null) Modifier.focusProperties { up = upFocusRequester }
@@ -4585,7 +4593,7 @@ internal fun ControlButton(
         enabled = enabled,
         modifier = modifier
             .size(NuvioTheme.spacing.xxxl)
-            .then(with(com.nuvio.tv.ui.v2.components.ObsidianGlass) { Modifier.originalButtonRing(CircleShape) })
+            .then(with(com.nuvio.tv.ui.v2.components.ObsidianGlass) { Modifier.originalButtonRing(CircleShape, focusedScale = if (enabled) 1.1f else 1f) })
             .then(
                 if (focusRequester != null) Modifier.focusRequester(focusRequester)
                 else Modifier
@@ -4888,6 +4896,7 @@ private fun SeekOverlay(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .seekBarShade()
             .padding(horizontal = NuvioTheme.spacing.xxl, vertical = NuvioTheme.spacing.xl)
     ) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -5471,13 +5480,13 @@ private fun ErrorOverlay(
     val onSwitchMpvAction = onSwitchToMpv.takeIf { showSwitchToMpvAction }
     val buttons = buildList {
         if (onPlayWithoutAudio != null) {
-            add(ErrorOverlayButton("noaudio", stringResource(R.string.player_play_without_audio), onPlayWithoutAudio, primary = true))
+            add(ErrorOverlayButton("noaudio", stringResource(R.string.player_play_without_audio), onPlayWithoutAudio))
         }
         if (onOtherSources != null) {
-            add(ErrorOverlayButton("sources", stringResource(R.string.player_error_other_sources), onOtherSources, primary = onPlayWithoutAudio == null))
+            add(ErrorOverlayButton("sources", stringResource(R.string.player_error_other_sources), onOtherSources))
         }
         if (onSwitchMpvAction != null) {
-            add(ErrorOverlayButton("mpv", stringResource(R.string.player_switch_to_mpv), onSwitchMpvAction, primary = onPlayWithoutAudio == null && onOtherSources == null))
+            add(ErrorOverlayButton("mpv", stringResource(R.string.player_switch_to_mpv), onSwitchMpvAction))
         }
         if (showReportAction) {
             add(
@@ -5490,19 +5499,11 @@ private fun ErrorOverlay(
                         else -> stringResource(R.string.player_report_issue)
                     },
                     onClick = onReport,
-                    primary = false,
                     enabled = !reportStatus.isReportBusyOrDone
                 )
             )
         }
-        add(
-            ErrorOverlayButton(
-                "back",
-                stringResource(R.string.player_go_back),
-                onBack,
-                primary = onPlayWithoutAudio == null && onOtherSources == null && onSwitchMpvAction == null
-            )
-        )
+        add(ErrorOverlayButton("back", stringResource(R.string.player_go_back), onBack))
     }
     val buttonKeys = buttons.joinToString { it.key }
     val requesters = remember(buttonKeys) { buttons.map { FocusRequester() } }
@@ -5612,7 +5613,8 @@ private fun ErrorOverlay(
                     PlayerOverlayButton(
                         text = button.text,
                         onClick = button.onClick,
-                        primary = button.primary,
+                        // A filled button beside the highlighted one would look chosen too.
+                        primary = false,
                         enabled = button.enabled,
                         modifier = Modifier
                             .focusRequester(requesters[index])
@@ -5636,7 +5638,6 @@ private data class ErrorOverlayButton(
     val key: String,
     val text: String,
     val onClick: () -> Unit,
-    val primary: Boolean,
     val enabled: Boolean = true
 )
 

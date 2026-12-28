@@ -997,7 +997,7 @@ private fun SectionDivider(
     ) {
         Text(
             text = catalogName,
-            style = MaterialTheme.typography.headlineMedium.copy(
+            style = NuvioTheme.textStyles.rowTitle.copy(
                 textDirection = catalogName.contentTextDirection()
             ),
             color = NuvioTheme.colors.TextPrimary
